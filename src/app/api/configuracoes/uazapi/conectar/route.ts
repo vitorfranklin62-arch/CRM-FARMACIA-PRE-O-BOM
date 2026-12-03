@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireDona } from "@/lib/auth";
-import { chamarUazapi, configUazapi, ERRO_SEM_CONFIG, interpretarEstado, respostaSegura } from "@/lib/uazapi";
+import { chamarUazapi, configUazapi, ERRO_SEM_CONFIG, interpretarEstado, limparCacheStatus, respostaSegura } from "@/lib/uazapi";
 import { telefoneParaWhatsapp } from "@/lib/telefone";
 
 const corpoSchema = z.object({ telefone: z.string().trim().max(30).optional() }).optional();
@@ -13,10 +13,32 @@ const corpoSchema = z.object({ telefone: z.string().trim().max(30).optional() })
  *  - com telefone → código de pareamento pra digitar no celular (sem câmera).
  * Se já houver uma conexão em andamento (409 da uazapi), devolve o status
  * atual em vez de erro — o QR/código que já existe continua valendo.
- * Só a dona pode chamar.
+ * Também é o caminho pra REATIVAR uma instância hibernada: a uazapi retoma a
+ * sessão guardada quando ela ainda é válida; se o WhatsApp já tiver derrubado
+ * o aparelho, devolve um QR/código novo.
+ * Só a dona pode chamar. Cliques repetidos enquanto uma tentativa ainda está
+ * em andamento não abrem uma segunda conexão.
  */
+let conexaoEmAndamento: Promise<Response> | null = null;
+
 export async function POST(request: Request) {
   await requireDona();
+  if (conexaoEmAndamento) {
+    return NextResponse.json(
+      { error: "Já existe uma tentativa de conexão em andamento. Aguarde alguns segundos." },
+      { status: 409 }
+    );
+  }
+  conexaoEmAndamento = conectar(request);
+  try {
+    return await conexaoEmAndamento;
+  } finally {
+    conexaoEmAndamento = null;
+    limparCacheStatus();
+  }
+}
+
+async function conectar(request: Request): Promise<Response> {
 
   const config = configUazapi();
   if (!config) return NextResponse.json({ error: ERRO_SEM_CONFIG, configurado: false }, { status: 400 });

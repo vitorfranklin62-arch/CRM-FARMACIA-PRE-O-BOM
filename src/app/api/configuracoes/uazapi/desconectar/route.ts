@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireDona } from "@/lib/auth";
-import { chamarUazapi, configUazapi, ERRO_SEM_CONFIG, interpretarEstado, respostaSegura } from "@/lib/uazapi";
+import { chamarUazapi, configUazapi, ERRO_SEM_CONFIG, interpretarEstado, limparCacheStatus, respostaSegura } from "@/lib/uazapi";
 import { logAudit } from "@/lib/audit";
 import { createClient } from "@/lib/supabase/server";
 
@@ -16,6 +16,7 @@ export async function POST() {
   if (!config) return NextResponse.json({ error: ERRO_SEM_CONFIG, configurado: false }, { status: 400 });
 
   const resposta = await chamarUazapi(config, "/instance/disconnect", { method: "POST" });
+  limparCacheStatus();
   if (!resposta.ok) {
     return NextResponse.json({ error: resposta.erro, detalhe: respostaSegura(resposta.detalhe) }, { status: 502 });
   }

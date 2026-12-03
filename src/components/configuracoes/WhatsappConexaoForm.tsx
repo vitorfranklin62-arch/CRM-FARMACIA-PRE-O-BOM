@@ -14,6 +14,10 @@ import {
   Check,
   PauseCircle,
   BadgeCheck,
+  KeyRound,
+  ServerCrash,
+  WifiOff,
+  Power,
 } from "lucide-react";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -23,13 +27,29 @@ import { cn } from "@/lib/utils";
 import { formatarTelefone } from "@/lib/telefone";
 import type { EstadoWhatsapp } from "@/lib/uazapi";
 
-type RespostaApi = { estado?: EstadoWhatsapp; dados?: unknown; error?: string; detalhe?: unknown; configurado?: boolean };
+type RespostaApi = {
+  estado?: EstadoWhatsapp;
+  dados?: unknown;
+  error?: string;
+  detalhe?: unknown;
+  configurado?: boolean;
+  servidor?: string;
+  verificadoEm?: string;
+};
 type Modo = "qr" | "codigo";
 
 /** Enquanto espera o celular, checa o status a cada 3s (o QR muda sozinho nesse meio tempo). */
 const INTERVALO_MS = 3_000;
 /** Depois de 2 min sem conectar, para de checar e pede um QR/código novo. */
 const LIMITE_ESPERA_MS = 120_000;
+/**
+ * Verificação automática com a tela aberta: a cada 60s quando está tudo bem;
+ * se a consulta falhar, o intervalo dobra (2, 4, 8 min, até 10 min) pra não
+ * martelar um servidor com problema. Volta pra 60s na primeira resposta boa.
+ */
+const SAUDE_MIN_MS = 60_000;
+const SAUDE_MAX_MS = 600_000;
+const SITUACOES_DE_FALHA = new Set(["credenciais_invalidas", "servidor_indisponivel", "erro_comunicacao"]);
 
 /**
  * Lê a resposta como texto e só depois tenta JSON — se um proxy na frente do
@@ -71,9 +91,27 @@ const VISUAL = {
   },
   hibernado: {
     titulo: "Conexão em pausa (hibernada)",
-    texto: "A sessão está guardada, mas pausada. Clique em conectar pra reativar.",
+    texto: "O número NÃO está enviando nem recebendo. Clique em Reativar conexão; se o WhatsApp pedir, leia o QR code.",
     icone: PauseCircle,
     caixa: "from-slate-400 to-slate-500",
+  },
+  credenciais_invalidas: {
+    titulo: "Credenciais inválidas",
+    texto: "O servidor da uazapi está no ar, mas recusou o token da instância (servidor ou assinatura trocados).",
+    icone: KeyRound,
+    caixa: "from-accent-500 to-rose-500",
+  },
+  servidor_indisponivel: {
+    titulo: "Servidor da uazapi indisponível",
+    texto: "O CRM não conseguiu falar com o servidor da uazapi. Vamos tentar de novo sozinhos.",
+    icone: ServerCrash,
+    caixa: "from-amber-500 to-orange-600",
+  },
+  erro_comunicacao: {
+    titulo: "Erro de comunicação",
+    texto: "A uazapi respondeu com um erro inesperado. Veja o detalhe abaixo.",
+    icone: WifiOff,
+    caixa: "from-amber-500 to-orange-600",
   },
   desconhecido: {
     titulo: "Status não reconhecido",
@@ -97,23 +135,31 @@ export function WhatsappConexaoForm() {
   const [expirou, setExpirou] = useState(false);
   const [segundos, setSegundos] = useState(0);
   const [copiado, setCopiado] = useState(false);
+  const [servidor, setServidor] = useState<string | null>(null);
+  const [verificadoEm, setVerificadoEm] = useState<string | null>(null);
   const inicioEsperaRef = useRef<number | null>(null);
+  const intervaloSaudeRef = useRef(SAUDE_MIN_MS);
 
   const situacao = estado?.situacao ?? null;
 
   const aplicarResposta = useCallback((json: RespostaApi) => {
     if (json.estado) setEstado(json.estado);
-    setRespostaBruta(json.dados ?? null);
-    setErro(null);
+    if (json.servidor) setServidor(json.servidor);
+    setVerificadoEm(json.verificadoEm ?? new Date().toISOString());
+    setRespostaBruta(json.dados ?? json.detalhe ?? null);
+    // A rota de status responde 200 mesmo em falha, com um estado que explica
+    // o motivo; nesses casos a mensagem continua aparecendo pra quem lê.
+    const falhou = json.estado && SITUACOES_DE_FALHA.has(json.estado.situacao);
+    setErro(falhou ? json.error ?? null : null);
     setErroDetalhe(null);
     setSemConfig(false);
   }, []);
 
   const buscarStatus = useCallback(
-    async (silencioso = false) => {
+    async (silencioso = false, forcar = false) => {
       if (!silencioso) setCarregando(true);
       try {
-        const res = await fetch("/api/configuracoes/uazapi/status", { cache: "no-store" });
+        const res = await fetch(`/api/configuracoes/uazapi/status${forcar ? "?forcar=1" : ""}`, { cache: "no-store" });
         const { json, bruto } = await lerResposta(res);
         if (!res.ok || !json) {
           setSemConfig(json?.configurado === false);
@@ -133,6 +179,30 @@ export function WhatsappConexaoForm() {
     },
     [aplicarResposta]
   );
+
+  // Verificação automática enquanto a tela está aberta e visível (não roda
+  // durante a espera do QR, que já consulta a cada 3s).
+  useEffect(() => {
+    if (aguardando) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let ativo = true;
+    const agendar = () => {
+      timer = setTimeout(async () => {
+        if (!ativo) return;
+        if (document.visibilityState === "visible") {
+          const novo = await buscarStatus(true);
+          const ruim = !novo || SITUACOES_DE_FALHA.has(novo.situacao);
+          intervaloSaudeRef.current = ruim ? Math.min(SAUDE_MAX_MS, intervaloSaudeRef.current * 2) : SAUDE_MIN_MS;
+        }
+        if (ativo) agendar();
+      }, intervaloSaudeRef.current);
+    };
+    agendar();
+    return () => {
+      ativo = false;
+      clearTimeout(timer);
+    };
+  }, [aguardando, buscarStatus]);
 
   // Status ao abrir a tela e sempre que a aba volta a ficar visível.
   useEffect(() => {
@@ -160,7 +230,7 @@ export function WhatsappConexaoForm() {
         setExpirou(true);
         return;
       }
-      await buscarStatus(true);
+      await buscarStatus(true, true);
     }, INTERVALO_MS);
     return () => clearInterval(timer);
   }, [aguardando, situacao, buscarStatus]);
@@ -243,7 +313,8 @@ export function WhatsappConexaoForm() {
 
   const visual = situacao ? VISUAL[situacao] : null;
   const IconeStatus = visual?.icone ?? Loader2;
-  const mostrarConexao = situacao !== "conectado" && !semConfig;
+  const precisaConectar = situacao === "desconectado" || situacao === "hibernado" || situacao === "desconhecido" || situacao === "conectando";
+  const mostrarConexao = precisaConectar && !semConfig;
   const esperandoCelular = situacao === "conectando" && (aguardando || !!estado?.qrcode || !!estado?.paircode) && !expirou;
   const digitosTelefone = telefone.replace(/\D/g, "");
 
@@ -255,7 +326,7 @@ export function WhatsappConexaoForm() {
         action={
           <button
             type="button"
-            onClick={() => buscarStatus()}
+            onClick={() => buscarStatus(false, true)}
             disabled={carregando}
             title="Atualizar status"
             className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-50 text-brand-600 transition hover:bg-brand-100 disabled:opacity-60 dark:bg-white/10 dark:text-brand-200"
@@ -305,7 +376,28 @@ export function WhatsappConexaoForm() {
           </div>
         ) : null}
 
-        {situacao === "desconectado" && estado?.ultimaDesconexao.motivo && (
+        {servidor && (
+          <p className="text-[11px] text-gray-400 dark:text-gray-500">
+            Servidor consultado: <span className="font-medium">{servidor}</span>
+            {verificadoEm && ` · verificado às ${new Date(verificadoEm).toLocaleTimeString("pt-BR")}`}
+            {" · atualiza sozinho a cada minuto"}
+          </p>
+        )}
+
+        {situacao === "credenciais_invalidas" && (
+          <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-400/20">
+            Não adianta gerar QR code com o token recusado. Quem cuida do servidor precisa atualizar <strong>UAIZAP_BASE_URL</strong> e{" "}
+            <strong>UAIZAP_API_KEY</strong> com os dados da instância no servidor atual da uazapi. Rode o diagnóstico abaixo pra ver os detalhes.
+          </p>
+        )}
+
+        {(situacao === "servidor_indisponivel" || situacao === "erro_comunicacao") && (
+          <Button type="button" variant="secondary" size="sm" onClick={() => buscarStatus(false, true)} disabled={carregando}>
+            <RefreshCw size={14} className={cn(carregando && "animate-spin")} /> Tentar de novo agora
+          </Button>
+        )}
+
+        {(situacao === "desconectado" || situacao === "hibernado") && estado?.ultimaDesconexao.motivo && (
           <p className="text-xs text-gray-500 dark:text-gray-400">
             Última desconexão: <span className="font-medium">{estado.ultimaDesconexao.motivo}</span>
             {estado.ultimaDesconexao.quando && ` (${estado.ultimaDesconexao.quando})`}
@@ -422,7 +514,11 @@ export function WhatsappConexaoForm() {
             >
               {acao === "conectar" ? (
                 <>
-                  <Loader2 size={15} className="animate-spin" /> Gerando...
+                  <Loader2 size={15} className="animate-spin" /> {situacao === "hibernado" ? "Reativando..." : "Gerando..."}
+                </>
+              ) : situacao === "hibernado" ? (
+                <>
+                  <Power size={15} /> Reativar conexão
                 </>
               ) : modo === "qr" ? (
                 <>

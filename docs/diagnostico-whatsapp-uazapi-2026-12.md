@@ -1,0 +1,64 @@
+# Diagnóstico — WhatsApp "hibernado" no CRM (dez/2026)
+
+## Causa raiz (comprovada)
+
+A instância da Farmácia (`FARMACIA`, número 55 71 8257-3083) **continua no servidor
+antigo** da uazapi (`flycontrol.uazapi.com`), não no servidor da assinatura atual
+(`conectflyapp.uazapi.com`).
+
+| Verificação (03/12/2026, via n8n, só leitura) | Resultado |
+|---|---|
+| `GET flycontrol.uazapi.com/instance/status` com o token da Farmácia | 200 — `status: "hibernated"`, `connected: false`, `loggedIn: false`, `jid: null` |
+| Última queda | 2026-10-28 15:47 UTC — `connection attempt canceled by API` |
+| `GET conectflyapp.uazapi.com/instance/status` com o mesmo token | **401 Invalid token** (a instância não existe no servidor novo) |
+| Webhooks da instância (servidor antigo) | 2 ativos (n8n `messages`, CRM `sender/messages_update`); último erro de entrega: falha de DNS ao resolver `*.lnuwza.easypanel.host` |
+| Execuções do fluxo n8n "Farmácia Preço Bom - Receber Mensagem" | **nenhuma** no período guardado (as mensagens não chegam) |
+| Monitor do servidor novo (painel FlyDelivery) | 9 aparelhos, **0 conectados**, 9 desconectados — e mesmo assim `saudavel: true` |
+
+Conclusão: o CRM **mostrava o estado certo** (hibernado). O painel da uazapi mostra
+"online" porque olha o **servidor novo**, onde a Farmácia nem tem instância.
+"Servidor online" ≠ "WhatsApp conectado".
+
+Referências ao servidor antigo que precisam mudar na migração:
+- n8n "Farmácia Preço Bom - Receber Mensagem (WhatsApp/IA)" — 7 nós HTTP com
+  `https://flycontrol.uazapi.com/...` + filtro `ignorar mensagem?` que compara o
+  hash SHA-256 do token da instância antigo.
+- Credencial n8n `UAZAPI Farmácia (token da instância)`.
+- Variáveis do CRM no Easypanel: `UAIZAP_BASE_URL`, `UAIZAP_API_KEY`.
+- n8n "Follow-up sem resposta" e "Tick das campanhas" usam a mesma instância.
+
+## Plano de migração para o servidor novo (sem perder histórico)
+
+O histórico (clientes, conversas, pedidos) fica no Supabase do CRM — trocar de
+servidor uazapi não apaga nada.
+
+1. Criar a instância `FARMACIA` no `conectflyapp.uazapi.com` (painel uazapi ou
+   painel FlyDelivery) e copiar o **token da instância** (não o admin token).
+2. Easypanel → app do CRM → Environment: `UAIZAP_BASE_URL=https://conectflyapp.uazapi.com`
+   e `UAIZAP_API_KEY=<token novo>` → Deploy.
+3. n8n → Credentials → `UAZAPI Farmácia (token da instância)` → colar o token novo.
+4. Trocar as URLs `flycontrol.uazapi.com` → `conectflyapp.uazapi.com` nos fluxos da
+   Farmácia e o hash do filtro `ignorar mensagem?` (feito pelo assistente via MCP).
+5. CRM → Configurações → Conexão do WhatsApp → Gerar QR code → ler com o celular.
+6. Configurar o webhook da instância nova (evento `messages`, excluir
+   `wasSentByApi`) para o webhook de recebimento do n8n, e clicar em "ativar
+   recibos de campanha" na tela de Campanhas.
+7. Configurações → Diagnóstico da integração → Executar diagnóstico completo:
+   tudo deve ficar verde.
+
+Rollback: voltar as duas variáveis do Easypanel e a credencial do n8n para os
+valores antigos; os fluxos do n8n têm histórico de versões.
+
+## O que mudou no CRM
+
+- Estados novos na tela: credenciais inválidas, servidor indisponível, erro de
+  comunicação (antes viravam um erro genérico), e botão "Reativar conexão" para
+  instância hibernada.
+- Verificação automática a cada 60 s com a tela aberta (2→4→8→10 min se falhar).
+- Leituras na uazapi com nova tentativa + espera crescente com jitter; escritas
+  (conectar/desconectar) nunca são repetidas; circuit breaker de 30 s após 3
+  quedas de rede; cache de 4 s que junta consultas simultâneas; trava contra
+  clique duplo em "conectar".
+- Centro de diagnóstico (`/api/configuracoes/uazapi/diagnostico`, só a dona,
+  6/min): servidor, token, sessão, webhook (com último erro de entrega), n8n
+  (`/healthz`), banco, última mensagem recebida/enviada e causa provável.
