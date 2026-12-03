@@ -141,6 +141,34 @@ export async function chamarUazapi(
   return resposta;
 }
 
+/**
+ * Interpreta o corpo conforme o Content-Type. Só JSON vale como resposta da
+ * uazapi; HTML e texto viram um trecho curto, sem tags, pra log/diagnóstico.
+ */
+export function lerCorpo(
+  contentType: string | null,
+  texto: string
+): { tipo: "json"; dados: unknown } | { tipo: "html" | "texto"; trecho: string } {
+  const ct = (contentType ?? "").toLowerCase();
+  const inicio = texto.trimStart().slice(0, 15).toLowerCase();
+  const pareceHtml = ct.includes("text/html") || inicio.startsWith("<!doctype") || inicio.startsWith("<html") || inicio.startsWith("<");
+  if (!texto.trim()) return { tipo: "json", dados: null };
+  if (!pareceHtml) {
+    try {
+      return { tipo: "json", dados: JSON.parse(texto) };
+    } catch {
+      // segue como texto
+    }
+  }
+  const trecho = texto
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  return { tipo: pareceHtml ? "html" : "texto", trecho };
+}
+
 async function chamarUmaVez(
   config: { baseUrl: string; token: string },
   caminho: string,
@@ -173,15 +201,25 @@ async function chamarUmaVez(
     });
 
     const texto = await res.text();
-    let dados: unknown = texto;
-    try {
-      dados = texto ? JSON.parse(texto) : null;
-    } catch {
-      // Resposta não-JSON (página de erro de proxy, por exemplo): repassa o texto.
+    const lido = lerCorpo(res.headers.get("content-type"), texto);
+
+    if (lido.tipo !== "json") {
+      // Página HTML (ex.: "Not Found" de proxy, servidor/rota errados) ou texto
+      // solto NUNCA é tratado como resposta válida e nunca vai inteiro pra tela.
+      const resumo =
+        lido.tipo === "html"
+          ? `O servidor ${hostDoServidor(config.baseUrl)} devolveu uma página HTML (HTTP ${res.status}) em vez de dados da uazapi.`
+          : `O servidor ${hostDoServidor(config.baseUrl)} devolveu uma resposta que não é JSON (HTTP ${res.status}).`;
+      return {
+        ok: false,
+        status: res.ok ? 502 : res.status,
+        erro: res.ok ? `${resumo} Confira se UAIZAP_BASE_URL aponta para o servidor certo da uazapi.` : `${mensagemDeErro(res.status)} ${resumo}`,
+        detalhe: { formato: lido.tipo, httpStatus: res.status, trecho: lido.trecho },
+      };
     }
 
-    if (!res.ok) return { ok: false, status: res.status, erro: mensagemDeErro(res.status), detalhe: dados };
-    return { ok: true, status: res.status, dados };
+    if (!res.ok) return { ok: false, status: res.status, erro: mensagemDeErro(res.status), detalhe: lido.dados };
+    return { ok: true, status: res.status, dados: lido.dados };
   } catch (erro) {
     const timeout = erro instanceof Error && (erro.name === "TimeoutError" || erro.name === "AbortError");
     return {
@@ -279,6 +317,10 @@ const CAMPOS_SECRETOS = new Set(["token", "admintoken", "openai_apikey", "apikey
  * encurtado — a tela usa o que já vem em `estado`.
  */
 export function respostaSegura(dados: unknown): unknown {
+  if (typeof dados === "string" && /<[a-z!\/][^>]*>/i.test(dados)) {
+    const l = lerCorpo("text/html", dados);
+    return l.tipo === "json" ? l.dados : `[página HTML omitida] ${l.trecho}`.trim();
+  }
   if (Array.isArray(dados)) return dados.map(respostaSegura);
   const obj = objeto(dados);
   if (!obj) return dados;

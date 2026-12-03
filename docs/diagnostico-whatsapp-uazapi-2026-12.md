@@ -62,3 +62,25 @@ valores antigos; os fluxos do n8n têm histórico de versões.
 - Centro de diagnóstico (`/api/configuracoes/uazapi/diagnostico`, só a dona,
   6/min): servidor, token, sessão, webhook (com último erro de entrega), n8n
   (`/healthz`), banco, última mensagem recebida/enviada e causa provável.
+
+## Migração para conectflyapp.uazapi.com (03/12/2026)
+
+Feito:
+- n8n: fluxos "Receber Mensagem" (7 chamadas) e "Follow-up sem resposta" (1 chamada)
+  agora usam `https://conectflyapp.uazapi.com`. O filtro `ignorar mensagem?` deixou de
+  depender do hash do token antigo: confere o número dono da instância (o caminho do
+  webhook continua secreto).
+- n8n: monitor da Farmácia consulta o servidor novo e, com a instância conectada,
+  cria/reativa só os webhooks DA INSTÂNCIA que faltarem (mensagens → n8n;
+  `sender`/`messages_update` → CRM). Nunca mexe no webhook global.
+- CRM: respostas HTML/não-JSON da uazapi viram erro claro (`lerCorpo`), e a tela
+  nunca mostra HTML (`respostaSegura` + `semHtml`).
+- Service worker (`public/sw.js`) não guarda cache: não é causa de tela antiga.
+  O "Servidor consultado" vem só da variável `UAIZAP_BASE_URL` do Easypanel.
+
+Depende do dono (o token nunca passa pelo chat nem pelo GitHub):
+1. Painel conectflyapp → criar instância `farmacia-preco-bom` (se ainda não existir) → copiar o token dela.
+2. n8n → Credentials → "UAZAPI Farmácia (token da instância)" → colar o token novo → Save.
+3. Easypanel → CRM → Environment: `UAIZAP_BASE_URL=https://conectflyapp.uazapi.com`,
+   `UAIZAP_API_KEY=<token novo>` → Save → Deploy.
+4. CRM → Configurações → WhatsApp → Conectar → ler o QR code no celular da Farmácia.

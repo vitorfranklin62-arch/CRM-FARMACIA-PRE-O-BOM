@@ -8,6 +8,7 @@ import {
   estadoDeFalha,
   interpretarEstado,
   interpretarWebhooks,
+  lerCorpo,
   limparCacheStatus,
   respostaSegura,
   situacaoDaFalha,
@@ -207,4 +208,37 @@ test("sem mensagem de cliente há mais de 24h é alerta", () => {
   const agora = new Date("2026-12-03T20:00:00Z");
   assert.equal(checkFluxoMensagens("2026-12-03T19:00:00Z", null, agora).nivel, "ok");
   assert.equal(checkFluxoMensagens("2026-11-20T19:00:00Z", null, agora).nivel, "alerta");
+});
+
+test("lerCorpo reconhece HTML pelo Content-Type e devolve trecho sem tags", async () => {
+  const r = lerCorpo("text/html; charset=utf-8", "<!DOCTYPE html><html><head><style>x{}</style></head><body><h1>Not Found</h1></body></html>");
+  assert.deepEqual(r, { tipo: "html", trecho: "Not Found" });
+});
+
+test("lerCorpo reconhece HTML sem Content-Type e aceita JSON válido", async () => {
+  assert.equal(lerCorpo(null, "<html><body>Bad Gateway</body></html>").tipo, "html");
+  assert.deepEqual(lerCorpo("application/json", '{"ok":true}'), { tipo: "json", dados: { ok: true } });
+  assert.equal(lerCorpo("text/plain", "erro qualquer").tipo, "texto");
+});
+
+test("respostaSegura nunca repassa HTML", async () => {
+  const r = String(respostaSegura("<html><body><h1>Not Found</h1></body></html>"));
+  assert.ok(!r.includes("<"));
+  assert.ok(r.includes("Not Found"));
+});
+
+test("chamada que recebe página HTML 200 vira erro claro, sem HTML", async () => {
+  _reiniciarCircuitos();
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => new Response("<html><body><h1>Not Found</h1></body></html>", { status: 200, headers: { "content-type": "text/html" } })) as typeof fetch;
+  try {
+    const r = await chamarUazapi({ baseUrl: "https://html-teste.uazapi.com", token: "t" }, "/instance/connect", { method: "POST", body: {} });
+    assert.equal(r.ok, false);
+    if (!r.ok) {
+      assert.ok(r.erro.includes("página HTML"));
+      assert.ok(!JSON.stringify(r.detalhe).includes("<"));
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
 });

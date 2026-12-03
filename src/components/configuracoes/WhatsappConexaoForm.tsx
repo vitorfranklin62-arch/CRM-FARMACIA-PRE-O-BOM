@@ -53,8 +53,8 @@ const SITUACOES_DE_FALHA = new Set(["credenciais_invalidas", "servidor_indisponi
 
 /**
  * Lê a resposta como texto e só depois tenta JSON — se um proxy na frente do
- * servidor devolver uma página de erro HTML, a tela mostra o texto bruto em
- * vez de uma mensagem genérica sem explicação.
+ * servidor devolver uma página de erro HTML, a tela mostra um resumo curto e
+ * sem tags (nunca o HTML inteiro).
  */
 async function lerResposta(res: Response): Promise<{ json: RespostaApi | null; bruto: string }> {
   const bruto = await res.text();
@@ -65,8 +65,20 @@ async function lerResposta(res: Response): Promise<{ json: RespostaApi | null; b
   }
 }
 
+/** Nunca mostra HTML na tela: página de erro vira um trecho curto sem tags. */
+function semHtml(texto: string): string {
+  if (!/<[a-z!\/][^>]*>/i.test(texto)) return texto;
+  const limpo = texto
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  return `o servidor devolveu uma página HTML em vez de dados${limpo ? ` ("${limpo}")` : ""}`;
+}
+
 function detalheDoErro(res: Response, json: RespostaApi | null, bruto: string): string {
-  const detalhe = json?.detalhe !== undefined ? JSON.stringify(json.detalhe) : bruto;
+  const detalhe = semHtml(json?.detalhe !== undefined ? JSON.stringify(json.detalhe) : bruto);
   return `HTTP ${res.status}${detalhe && detalhe !== "null" ? ` — ${detalhe.slice(0, 500)}` : ""}`;
 }
 
