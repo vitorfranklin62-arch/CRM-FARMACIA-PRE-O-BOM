@@ -2,7 +2,7 @@
 
 ## Causa raiz (comprovada)
 
-A instância da Farmácia (`FARMACIA`, número 55 71 8257-3083) **continua no servidor
+A instância da Farmácia (`FARMACIA`, número da farmácia) **continua no servidor
 antigo** da uazapi (`flycontrol.uazapi.com`), não no servidor da assinatura atual
 (`conectflyapp.uazapi.com`).
 
