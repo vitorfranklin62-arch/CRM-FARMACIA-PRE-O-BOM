@@ -12,7 +12,16 @@
  * instance.status: "disconnected" | "connecting" | "connected" | "hibernated".
  */
 
-export type SituacaoWhatsapp = "conectado" | "conectando" | "desconectado" | "hibernado" | "desconhecido";
+export type SituacaoWhatsapp =
+  | "conectado"
+  | "conectando"
+  | "desconectado"
+  | "hibernado"
+  | "desconhecido"
+  // Estados de falha: a uazapi não deu um status de sessão, mas sabemos o porquê.
+  | "credenciais_invalidas"
+  | "servidor_indisponivel"
+  | "erro_comunicacao";
 
 export type EstadoWhatsapp = {
   situacao: SituacaoWhatsapp;
@@ -57,10 +66,86 @@ function mensagemDeErro(status: number): string {
 }
 
 /** Chama um endpoint da uazapi com timeout e transforma qualquer falha numa resposta explicada. */
+/**
+ * Proteção contra martelar um servidor fora do ar (circuit breaker): depois de
+ * FALHAS_PARA_ABRIR falhas de rede seguidas, as próximas chamadas respondem na
+ * hora "servidor indisponível" por PAUSA_CIRCUITO_MS, sem sair do CRM. Uma
+ * chamada bem-sucedida (ou a pausa acabar) fecha o circuito de novo.
+ */
+const FALHAS_PARA_ABRIR = 3;
+const PAUSA_CIRCUITO_MS = 30_000;
+const circuitos = new Map<string, { falhas: number; abertoAte: number }>();
+
+function circuitoAberto(baseUrl: string, agora = Date.now()): boolean {
+  const c = circuitos.get(baseUrl);
+  return !!c && c.abertoAte > agora;
+}
+
+function registrarResultado(baseUrl: string, falhaDeRede: boolean, agora = Date.now()) {
+  if (!falhaDeRede) {
+    circuitos.delete(baseUrl);
+    return;
+  }
+  const c = circuitos.get(baseUrl) ?? { falhas: 0, abertoAte: 0 };
+  c.falhas += 1;
+  if (c.falhas >= FALHAS_PARA_ABRIR) c.abertoAte = agora + PAUSA_CIRCUITO_MS;
+  circuitos.set(baseUrl, c);
+}
+
+/** Só para os testes: zera o estado do circuit breaker. */
+export function _reiniciarCircuitos() {
+  circuitos.clear();
+}
+
+/** Falhas temporárias que valem nova tentativa (só em leituras — GET é seguro repetir). */
+function falhaTemporaria(status: number): boolean {
+  return status === 429 || status === 502 || status === 503 || status === 504 || status === 500;
+}
+
+/** Espera exponencial com "jitter" (variação aleatória) pra não sincronizar tentativas. */
+export function esperaBackoff(tentativa: number, baseMs = 400, maxMs = 4_000): number {
+  const teto = Math.min(maxMs, baseMs * 2 ** tentativa);
+  return Math.round(teto / 2 + Math.random() * (teto / 2));
+}
+
+/**
+ * Chama um endpoint da uazapi. Leituras (GET) são repetidas até `tentativas`
+ * vezes em falha temporária (timeout, 429, 5xx) com espera crescente; escritas
+ * (POST) nunca são repetidas automaticamente, pra não gerar dois QR codes ou
+ * duas desconexões.
+ */
 export async function chamarUazapi(
   config: { baseUrl: string; token: string },
   caminho: string,
-  opcoes: { method?: "GET" | "POST"; body?: Record<string, unknown> } = {}
+  opcoes: { method?: "GET" | "POST"; body?: Record<string, unknown>; tentativas?: number } = {}
+): Promise<RespostaUazapi> {
+  const method = opcoes.method ?? "GET";
+  const maxTentativas = method === "GET" ? Math.max(1, opcoes.tentativas ?? 2) : 1;
+
+  if (circuitoAberto(config.baseUrl)) {
+    return {
+      ok: false,
+      status: 503,
+      erro: "A uazapi falhou várias vezes seguidas; o CRM pausou as consultas por 30s pra não sobrecarregar o servidor.",
+      detalhe: "circuit_breaker_aberto",
+    };
+  }
+
+  let resposta: RespostaUazapi = { ok: false, status: 0, erro: "", detalhe: null };
+  for (let tentativa = 0; tentativa < maxTentativas; tentativa++) {
+    if (tentativa > 0) await new Promise((r) => setTimeout(r, esperaBackoff(tentativa)));
+    resposta = await chamarUmaVez(config, caminho, method, opcoes.body);
+    if (resposta.ok || !falhaTemporaria(resposta.status)) break;
+  }
+  registrarResultado(config.baseUrl, !resposta.ok && (resposta.status === 502 || resposta.status === 504));
+  return resposta;
+}
+
+async function chamarUmaVez(
+  config: { baseUrl: string; token: string },
+  caminho: string,
+  method: "GET" | "POST",
+  body: Record<string, unknown> | undefined
 ): Promise<RespostaUazapi> {
   if (!/^https?:\/\//i.test(config.baseUrl)) {
     return {
@@ -71,7 +156,6 @@ export async function chamarUazapi(
     };
   }
 
-  const method = opcoes.method ?? "GET";
   try {
     const res = await fetch(`${config.baseUrl}${caminho}`, {
       method,
@@ -80,7 +164,7 @@ export async function chamarUazapi(
         Accept: "application/json",
         ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
       },
-      body: method === "POST" ? JSON.stringify(opcoes.body ?? {}) : undefined,
+      body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
       cache: "no-store",
       // Sem isso, uma uazapi fora do ar deixava a requisição pendurada até o
       // proxy na frente do servidor cortar sozinho, e a tela recebia uma
@@ -205,4 +289,105 @@ export function respostaSegura(dados: unknown): unknown {
       return [chave, respostaSegura(valor)];
     })
   );
+}
+
+/** Endereço do servidor sem caminho nem token — seguro pra mostrar na tela. */
+export function hostDoServidor(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).host;
+  } catch {
+    return "endereço inválido";
+  }
+}
+
+/**
+ * Quando a uazapi não devolve um status de sessão, traduz a falha num estado
+ * que a tela consegue mostrar com clareza (em vez de um erro genérico):
+ *  - 401/404 → o token não vale neste servidor (credencial antiga/trocada);
+ *  - sem resposta / 5xx / circuito aberto → servidor indisponível;
+ *  - o resto → erro de comunicação.
+ */
+export function situacaoDaFalha(status: number): SituacaoWhatsapp {
+  if (status === 401 || status === 403 || status === 404) return "credenciais_invalidas";
+  if (status === 0 || status === 502 || status === 503 || status === 504 || status >= 500) return "servidor_indisponivel";
+  return "erro_comunicacao";
+}
+
+export function estadoDeFalha(status: number, motivo: string | null = null): EstadoWhatsapp {
+  return {
+    situacao: situacaoDaFalha(status),
+    qrcode: null,
+    paircode: null,
+    perfil: { nome: null, numero: null, fotoUrl: null, business: false },
+    ultimaDesconexao: { quando: null, motivo },
+  };
+}
+
+export type WebhookResumo = {
+  id: string | null;
+  /** Só o host e o começo do caminho: o caminho do n8n funciona como senha. */
+  destino: string;
+  ativo: boolean;
+  eventos: string[];
+  /** true quando aponta pro n8n e recebe o evento "messages" (o que alimenta IA/Chat). */
+  recebeMensagens: boolean;
+  ultimoErro: string | null;
+  falhas: number;
+};
+
+function mascararDestino(url: string): string {
+  try {
+    const u = new URL(url);
+    const partes = u.pathname.split("/").filter(Boolean);
+    const caminho = partes.map((p) => (p.length > 12 ? `${p.slice(0, 6)}…` : p)).join("/");
+    return `${u.host}/${caminho}`;
+  } catch {
+    return "endereço inválido";
+  }
+}
+
+/** Resume a lista de GET /webhook sem expor caminhos secretos. */
+export function interpretarWebhooks(dados: unknown): WebhookResumo[] {
+  const lista = Array.isArray(dados) ? dados : dados ? [dados] : [];
+  return lista
+    .map((w) => objeto(w))
+    .filter((w): w is Record<string, unknown> => !!w && typeof w.url === "string")
+    .map((w) => {
+      const eventos = Array.isArray(w.events) ? w.events.filter((e): e is string => typeof e === "string") : [];
+      const saude = objeto(w.health) ?? {};
+      const url = String(w.url);
+      const ultimoErro = texto(saude.lastError);
+      return {
+        id: texto(w.id),
+        destino: mascararDestino(url),
+        ativo: w.enabled !== false,
+        eventos,
+        recebeMensagens: eventos.includes("messages"),
+        // O erro pode citar a URL inteira; só o host fica.
+        ultimoErro: ultimoErro ? ultimoErro.replace(/https?:\/\/[^\s"]+/g, (m) => mascararDestino(m)).slice(0, 240) : null,
+        falhas: typeof saude.failCount === "number" ? saude.failCount : 0,
+      };
+    });
+}
+
+/**
+ * Cache curtinho do status (deduplica a tela aberta em várias abas e o
+ * diagnóstico rodando junto): várias chamadas no mesmo intervalo reaproveitam
+ * a mesma consulta, inclusive uma que ainda está em andamento.
+ */
+const CACHE_STATUS_MS = 4_000;
+let cacheStatus: { chave: string; ate: number; promessa: Promise<RespostaUazapi> } | null = null;
+
+export function consultarStatus(config: { baseUrl: string; token: string }, { forcar = false } = {}): Promise<RespostaUazapi> {
+  const agora = Date.now();
+  const chave = config.baseUrl;
+  if (!forcar && cacheStatus && cacheStatus.chave === chave && cacheStatus.ate > agora) return cacheStatus.promessa;
+  const promessa = chamarUazapi(config, "/instance/status");
+  cacheStatus = { chave, ate: agora + CACHE_STATUS_MS, promessa };
+  return promessa;
+}
+
+/** Esquece o status guardado (depois de conectar/desconectar o estado muda na hora). */
+export function limparCacheStatus() {
+  cacheStatus = null;
 }
