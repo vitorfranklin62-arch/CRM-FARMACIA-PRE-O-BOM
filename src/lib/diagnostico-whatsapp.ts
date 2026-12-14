@@ -109,8 +109,8 @@ export function checkFluxoMensagens(ultimaRecebida: string | null, ultimaEnviada
  */
 export function causaProvavel(checks: Check[]): string | null {
   const falhou = (id: string) => checks.find((c) => c.id === id)?.nivel === "falha";
-  if (falhou("servidor")) return "O servidor da uazapi configurado no CRM não responde. Confira UAIZAP_BASE_URL e se a assinatura desse servidor está ativa.";
-  if (falhou("instancia")) return "O token da instância não vale no servidor configurado (assinatura/servidor trocado). Atualize UAIZAP_BASE_URL e UAIZAP_API_KEY e a credencial da uazapi no n8n.";
+  if (falhou("servidor")) return "O servidor da uazapi configurado no CRM não responde. Confira a URL em Credenciais da uazapi e se a assinatura desse servidor está ativa.";
+  if (falhou("instancia")) return "O token da instância não vale no servidor configurado (assinatura/servidor trocado). Cadastre a URL e o token da instância em Configurações → Conexão do WhatsApp → Credenciais da uazapi, e atualize a credencial da uazapi no n8n.";
   if (falhou("sessao")) return "O servidor e o token estão ok, mas a sessão do WhatsApp não está conectada. Clique em Reativar/Gerar QR code e leia com o celular da farmácia.";
   if (falhou("webhook")) return "O WhatsApp está conectado, mas a uazapi não está mandando as mensagens pro n8n. Configure o webhook da instância com o evento \"messages\".";
   if (falhou("n8n")) return "O n8n não respondeu: a IA e o envio pelo Chat ficam parados até ele voltar.";

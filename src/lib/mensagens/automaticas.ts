@@ -1,5 +1,6 @@
 import { createServiceClient } from "@/lib/supabase/server";
-import { chamarUazapi, configUazapi } from "@/lib/uazapi";
+import { chamarUazapi } from "@/lib/uazapi";
+import { obterConfigUazapi } from "@/lib/uazapi-config";
 import { telefoneParaWhatsapp } from "@/lib/telefone";
 import { logAudit } from "@/lib/audit";
 import { renderizarTemplate } from "@/lib/mensagens/template";
@@ -84,7 +85,7 @@ export async function enviarAvisoAutomatico(p: {
   const numero = telefoneParaWhatsapp(p.telefone);
   if (!numero) return { resultado: "telefone_invalido" };
 
-  const config = configUazapi();
+  const config = await obterConfigUazapi();
   if (!config) return { resultado: "sem_whatsapp_configurado" };
 
   // 2. Reserva (idempotência). Sem a tabela (migração pendente) segue sem

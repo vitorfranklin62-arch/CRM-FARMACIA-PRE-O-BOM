@@ -5,7 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { logAudit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 import { campanhaTesteSchema } from "@/lib/validation";
-import { chamarUazapi, configUazapi, ERRO_SEM_CONFIG, respostaSegura } from "@/lib/uazapi";
+import { chamarUazapi, ERRO_SEM_CONFIG, respostaSegura } from "@/lib/uazapi";
+import { obterConfigUazapi } from "@/lib/uazapi-config";
 import { itemDaUazapi, montarTexto, telefoneDaCampanha } from "@/lib/campanhas/regras";
 import { linkDaImagemParaEnvio } from "@/lib/campanhas/midia";
 
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Número inválido. Use DDD + número (ex.: 71 99999-9999)." }, { status: 400 });
   }
 
-  const config = configUazapi();
+  const config = await obterConfigUazapi();
   if (!config) return NextResponse.json({ error: ERRO_SEM_CONFIG }, { status: 500 });
 
   if (jaProcessado(envioId.data)) {

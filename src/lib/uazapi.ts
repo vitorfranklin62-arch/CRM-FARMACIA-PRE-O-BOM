@@ -1,7 +1,7 @@
 /**
  * Conversa com a uazapi (instância do WhatsApp da farmácia) — usada só no
  * servidor, pelas rotas de Configurações → Conexão do WhatsApp. O token da
- * instância (UAIZAP_API_KEY) nunca sai do servidor.
+ * instância nunca sai do servidor.
  *
  * Formatos conferidos na documentação oficial (docs.uazapi.com):
  *  GET  /instance/status  → { instance: { status, qrcode, paircode, profileName, ... },
@@ -44,8 +44,14 @@ export type RespostaUazapi =
 
 const TIMEOUT_MS = 15_000;
 
-/** Lê a configuração do servidor; null = falta variável de ambiente. */
-export function configUazapi(): { baseUrl: string; token: string } | null {
+export type ConfigUazapi = { baseUrl: string; token: string };
+
+/**
+ * Configuração vinda SÓ das variáveis de ambiente (reserva). As rotas devem
+ * usar `obterConfigUazapi()` (src/lib/uazapi-config.ts), que dá prioridade ao
+ * que a dona salvou pelo painel.
+ */
+export function configUazapiAmbiente(): ConfigUazapi | null {
   const baseUrl = process.env.UAIZAP_BASE_URL?.trim();
   const token = process.env.UAIZAP_API_KEY?.trim();
   if (!baseUrl || !token) return null;
@@ -53,12 +59,13 @@ export function configUazapi(): { baseUrl: string; token: string } | null {
 }
 
 export const ERRO_SEM_CONFIG =
-  "UAIZAP_BASE_URL e UAIZAP_API_KEY precisam estar configurados nas variáveis de ambiente do servidor.";
+  "A conexão com a uazapi ainda não foi cadastrada. Informe a URL do servidor e o token da instância em Configurações → Conexão do WhatsApp.";
 
 /** Mensagem clara pra cada código de erro que a uazapi documenta. */
 function mensagemDeErro(status: number): string {
-  if (status === 401) return "A uazapi recusou o token da instância (UAIZAP_API_KEY inválido ou expirado). Confira o token no painel da uazapi.";
-  if (status === 404) return "Instância não encontrada. Confira se UAIZAP_BASE_URL e UAIZAP_API_KEY são da mesma instância.";
+  if (status === 401) return "A uazapi recusou o token (401). Ele não existe neste servidor: confira se é o token da INSTÂNCIA (não o Admin Token) e se a URL é do mesmo servidor onde a instância foi criada.";
+  if (status === 404) return "Instância não encontrada (404). Confira se a URL do servidor e o token são da mesma instância.";
+  if (status === 403) return "A uazapi negou o acesso (403). A instância pode estar bloqueada ou a assinatura do servidor vencida.";
   if (status === 409) return "Já existe uma conexão em andamento pra esta instância. Aguarde ou leia o QR code que já está na tela.";
   if (status === 429) return "A uazapi atingiu o limite de conexões simultâneas. Tente de novo em alguns minutos.";
   if (status >= 500) return "A uazapi está com erro interno no momento. Tente de novo em alguns minutos.";
@@ -117,7 +124,7 @@ export function esperaBackoff(tentativa: number, baseMs = 400, maxMs = 4_000): n
 export async function chamarUazapi(
   config: { baseUrl: string; token: string },
   caminho: string,
-  opcoes: { method?: "GET" | "POST"; body?: Record<string, unknown>; tentativas?: number } = {}
+  opcoes: { method?: "GET" | "POST"; body?: Record<string, unknown>; tentativas?: number; admin?: boolean } = {}
 ): Promise<RespostaUazapi> {
   const method = opcoes.method ?? "GET";
   const maxTentativas = method === "GET" ? Math.max(1, opcoes.tentativas ?? 2) : 1;
@@ -134,7 +141,7 @@ export async function chamarUazapi(
   let resposta: RespostaUazapi = { ok: false, status: 0, erro: "", detalhe: null };
   for (let tentativa = 0; tentativa < maxTentativas; tentativa++) {
     if (tentativa > 0) await new Promise((r) => setTimeout(r, esperaBackoff(tentativa)));
-    resposta = await chamarUmaVez(config, caminho, method, opcoes.body);
+    resposta = await chamarUmaVez(config, caminho, method, opcoes.body, opcoes.admin === true);
     if (resposta.ok || !falhaTemporaria(resposta.status)) break;
   }
   registrarResultado(config.baseUrl, !resposta.ok && (resposta.status === 502 || resposta.status === 504));
@@ -173,13 +180,14 @@ async function chamarUmaVez(
   config: { baseUrl: string; token: string },
   caminho: string,
   method: "GET" | "POST",
-  body: Record<string, unknown> | undefined
+  body: Record<string, unknown> | undefined,
+  admin = false
 ): Promise<RespostaUazapi> {
   if (!/^https?:\/\//i.test(config.baseUrl)) {
     return {
       ok: false,
       status: 400,
-      erro: "UAIZAP_BASE_URL precisa começar com https:// (ex.: https://suaempresa.uazapi.com).",
+      erro: "A URL do servidor da uazapi precisa começar com https:// (ex.: https://suaempresa.uazapi.com).",
       detalhe: null,
     };
   }
@@ -188,7 +196,8 @@ async function chamarUmaVez(
     const res = await fetch(`${config.baseUrl}${caminho}`, {
       method,
       headers: {
-        token: config.token,
+        // Endpoints de instância usam `token`; os administrativos, `admintoken`.
+        ...(admin ? { admintoken: config.token } : { token: config.token }),
         Accept: "application/json",
         ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
       },
@@ -213,7 +222,7 @@ async function chamarUmaVez(
       return {
         ok: false,
         status: res.ok ? 502 : res.status,
-        erro: res.ok ? `${resumo} Confira se UAIZAP_BASE_URL aponta para o servidor certo da uazapi.` : `${mensagemDeErro(res.status)} ${resumo}`,
+        erro: res.ok ? `${resumo} Confira se a URL cadastrada aponta para o servidor certo da uazapi.` : `${mensagemDeErro(res.status)} ${resumo}`,
         detalhe: { formato: lido.tipo, httpStatus: res.status, trecho: lido.trecho },
       };
     }
@@ -226,8 +235,8 @@ async function chamarUmaVez(
       ok: false,
       status: timeout ? 504 : 502,
       erro: timeout
-        ? `A uazapi não respondeu a tempo (${TIMEOUT_MS / 1000}s). Confira se UAIZAP_BASE_URL está certo e se o servidor está no ar.`
-        : "Não foi possível falar com a uazapi. Confira se UAIZAP_BASE_URL está certo.",
+        ? `A uazapi não respondeu a tempo (${TIMEOUT_MS / 1000}s). Confira se a URL do servidor está certa e se ele está no ar.`
+        : "Não foi possível falar com a uazapi. Confira se a URL do servidor está certa.",
       detalhe: erro instanceof Error ? `${erro.message}${erro.cause instanceof Error ? ` (${erro.cause.message})` : ""}` : String(erro),
     };
   }
@@ -422,7 +431,8 @@ let cacheStatus: { chave: string; ate: number; promessa: Promise<RespostaUazapi>
 
 export function consultarStatus(config: { baseUrl: string; token: string }, { forcar = false } = {}): Promise<RespostaUazapi> {
   const agora = Date.now();
-  const chave = config.baseUrl;
+  // Chave inclui o token: trocar de conta no mesmo servidor não reaproveita o status antigo.
+  const chave = `${config.baseUrl}|${config.token}`;
   if (!forcar && cacheStatus && cacheStatus.chave === chave && cacheStatus.ate > agora) return cacheStatus.promessa;
   const promessa = chamarUazapi(config, "/instance/status");
   cacheStatus = { chave, ate: agora + CACHE_STATUS_MS, promessa };

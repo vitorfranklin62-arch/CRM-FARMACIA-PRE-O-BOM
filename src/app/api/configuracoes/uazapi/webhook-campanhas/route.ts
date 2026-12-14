@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireDona } from "@/lib/auth";
-import { chamarUazapi, configUazapi, ERRO_SEM_CONFIG, respostaSegura } from "@/lib/uazapi";
+import { chamarUazapi, ERRO_SEM_CONFIG, respostaSegura } from "@/lib/uazapi";
+import { obterConfigUazapi } from "@/lib/uazapi-config";
+import type { ConfigUazapi } from "@/lib/uazapi";
 
 /**
  * Webhook da uazapi → CRM usado pelas campanhas (eventos `sender` e
@@ -27,7 +29,7 @@ function urlDoWebhook(request: Request): string {
 
 type Webhook = { id?: string; url?: string; enabled?: boolean; events?: string[] };
 
-async function buscarExistente(config: NonNullable<ReturnType<typeof configUazapi>>, url: string) {
+async function buscarExistente(config: ConfigUazapi, url: string) {
   const resposta = await chamarUazapi(config, "/webhook");
   if (!resposta.ok) return { resposta, webhook: null as Webhook | null };
   const lista = (Array.isArray(resposta.dados) ? resposta.dados : [resposta.dados]) as Webhook[];
@@ -40,7 +42,7 @@ function completo(w: Webhook | null): boolean {
 
 export async function GET(request: Request) {
   await requireDona();
-  const config = configUazapi();
+  const config = await obterConfigUazapi();
   if (!config) return NextResponse.json({ error: ERRO_SEM_CONFIG }, { status: 400 });
 
   const url = urlDoWebhook(request);
@@ -51,7 +53,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   await requireDona();
-  const config = configUazapi();
+  const config = await obterConfigUazapi();
   if (!config) return NextResponse.json({ error: ERRO_SEM_CONFIG }, { status: 400 });
 
   const url = urlDoWebhook(request);

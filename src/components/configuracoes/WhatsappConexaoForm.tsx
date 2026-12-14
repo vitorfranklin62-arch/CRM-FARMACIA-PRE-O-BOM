@@ -23,6 +23,7 @@ import { Card, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { Avatar } from "@/components/ui/Avatar";
+import { CredenciaisUazapi } from "@/components/configuracoes/CredenciaisUazapi";
 import { cn } from "@/lib/utils";
 import { formatarTelefone } from "@/lib/telefone";
 import type { EstadoWhatsapp } from "@/lib/uazapi";
@@ -398,10 +399,12 @@ export function WhatsappConexaoForm() {
 
         {situacao === "credenciais_invalidas" && (
           <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-400/20">
-            Não adianta gerar QR code com o token recusado. Quem cuida do servidor precisa atualizar <strong>UAIZAP_BASE_URL</strong> e{" "}
-            <strong>UAIZAP_API_KEY</strong> com os dados da instância no servidor atual da uazapi. Rode o diagnóstico abaixo pra ver os detalhes.
+            Não adianta gerar QR code com o token recusado. Em <strong>Credenciais da uazapi</strong> (abaixo), informe a URL do servidor e o
+            token da instância que existe nesse servidor e clique em <strong>Salvar credenciais</strong>.
           </p>
         )}
+
+        <CredenciaisUazapi abrir={semConfig || situacao === "credenciais_invalidas"} aoSalvar={() => buscarStatus(false, true)} />
 
         {(situacao === "servidor_indisponivel" || situacao === "erro_comunicacao") && (
           <Button type="button" variant="secondary" size="sm" onClick={() => buscarStatus(false, true)} disabled={carregando}>
@@ -423,7 +426,7 @@ export function WhatsappConexaoForm() {
             </p>
             {semConfig && (
               <p className="mt-1 text-xs">
-                Peça pra quem cuida do servidor cadastrar o endereço (UAIZAP_BASE_URL) e o token da instância (UAIZAP_API_KEY) e reiniciar o sistema.
+                Preencha a URL do servidor e o token da instância em <strong>Credenciais da uazapi</strong>, logo acima.
               </p>
             )}
             {erroDetalhe && <p className="mt-1 break-all font-mono text-[11px] text-red-500/80">{erroDetalhe}</p>}

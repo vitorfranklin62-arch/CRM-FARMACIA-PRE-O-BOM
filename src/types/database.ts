@@ -436,6 +436,17 @@ export type PedidoNotificacao = {
   atualizado_em: string;
 }
 
+/** Credenciais de integração cadastradas pelo painel (token sempre cifrado). Só o servidor lê. */
+export type IntegracaoCredencial = {
+  chave: "uazapi";
+  base_url: string;
+  token_cifrado: string;
+  token_final: string;
+  atualizado_por: string | null;
+  criado_em: string;
+  atualizado_em: string;
+};
+
 type Relationship = {
   foreignKeyName: string;
   columns: string[];
@@ -615,6 +626,7 @@ export interface Database {
       tarefa_historico: TableDef<TarefaHistorico>;
       mensagens_automaticas: TableDef<MensagemAutomatica>;
       pedido_notificacoes: TableDef<PedidoNotificacao>;
+      integracao_credenciais: TableDef<IntegracaoCredencial>;
       login_tentativas: TableDef<LoginTentativa>;
       audit_log: TableDef<
         AuditLog,

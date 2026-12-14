@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
+import { obterConfigUazapi } from "@/lib/uazapi-config";
 import { processarCampanhas, registrarRecibo } from "@/lib/campanhas/disparo";
 
 /**
@@ -13,12 +14,12 @@ import { processarCampanhas, registrarRecibo } from "@/lib/campanhas/disparo";
  * Registrado por Configurações → Campanhas → "Ativar acompanhamento".
  *
  * A uazapi não assina a entrega; o que prova a origem é o `token` da
- * instância que vem no corpo de todo evento — conferido contra
- * UAIZAP_API_KEY. Responde rápido: a uazapi não reenvia entrega que falhou.
+ * instância que vem no corpo de todo evento — conferido contra o token
+ * ativo (o salvo pelo painel ou, sem ele, UAIZAP_API_KEY). Responde rápido: a uazapi não reenvia entrega que falhou.
  */
 
-function tokenConfere(recebido: unknown): boolean {
-  const esperado = process.env.UAIZAP_API_KEY?.trim();
+async function tokenConfere(recebido: unknown): Promise<boolean> {
+  const esperado = (await obterConfigUazapi())?.token;
   if (!esperado || typeof recebido !== "string") return false;
   const a = Buffer.from(recebido);
   const b = Buffer.from(esperado);
@@ -42,7 +43,7 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "JSON inválido." }, { status: 400 });
   }
-  if (!corpo || !tokenConfere(corpo.token)) return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
+  if (!corpo || !(await tokenConfere(corpo.token))) return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
 
   const tipo = String(corpo.EventType ?? "");
 
