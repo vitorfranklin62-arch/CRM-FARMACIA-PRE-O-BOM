@@ -84,3 +84,25 @@ Depende do dono (o token nunca passa pelo chat nem pelo GitHub):
 3. Easypanel → CRM → Environment: `UAIZAP_BASE_URL=https://conectflyapp.uazapi.com`,
    `UAIZAP_API_KEY=<token novo>` → Save → Deploy.
 4. CRM → Configurações → WhatsApp → Conectar → ler o QR code no celular da Farmácia.
+
+## Troca de credenciais pelo painel (14/12/2026)
+
+Causa raiz do `401 Invalid token` em `conectflyapp.uazapi.com`: o CRM continuava
+mandando o token da instância do servidor ANTIGO (`flycontrol`), que não existe no
+servidor novo. URL e token só podiam ser trocados nas variáveis do Easypanel + deploy.
+
+Agora:
+- Configurações → Conexão do WhatsApp → **Credenciais da uazapi**: URL + token da
+  instância, botões *Salvar credenciais* e *Testar conexão*. Só a dona.
+- O CRM só salva depois de `GET /instance/status` responder OK com a URL e o token
+  juntos. Falhou → nada muda. Se o token colado for o Admin Token, a tela avisa.
+- Token gravado cifrado (AES-256-GCM) na tabela `integracao_credenciais` (sem
+  policies de RLS: só o servidor lê). A tela só mostra `••••1234`.
+- Fonte única para TODAS as rotas (status, QR code, desconectar, diagnóstico,
+  campanhas, avisos de pedido, opt-out e conferência do webhook `/api/webhooks/uazapi`):
+  painel → variáveis de ambiente (reserva). Cache de 30 s, limpo ao salvar.
+- Migração: `supabase/migrations/20261214_credenciais_integracao.sql`.
+
+n8n (verificado em 14/12): "Receber Mensagem" usa `conectflyapp.uazapi.com` nos 6 nós
+HTTP, todos com a credencial `UAZAPI Farmácia (token da instância)`. Essa credencial
+precisa receber o MESMO token novo (o n8n não lê o token do CRM).

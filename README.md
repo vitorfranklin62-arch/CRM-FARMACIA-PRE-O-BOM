@@ -68,7 +68,8 @@ Veja `.env.example`. Resumo:
 - `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` — client público (browser + SSR)
 - `SUPABASE_SERVICE_ROLE_KEY` — só usado no servidor (webhooks e administração de usuários), nunca exposto ao browser
 - `N8N_WEBHOOK_SECRET` — token que o N8N deve enviar em `Authorization: Bearer <token>` nos webhooks
-- `N8N_BASE_URL`, `UAIZAP_API_KEY`, `UAIZAP_BASE_URL` — configuração das integrações
+- `N8N_BASE_URL`, `UAIZAP_API_KEY`, `UAIZAP_BASE_URL` — configuração das integrações (a URL e o token da uazapi também podem ser cadastrados pelo painel, em Configurações → Conexão do WhatsApp, e têm prioridade)
+- `CREDENCIAIS_CHAVE` — chave que cifra os tokens salvos pelo painel (opcional; sem ela, é derivada da service role key)
 - `N8N_VITORIA_WEBHOOK_URL` (opcional) — URL do webhook da **Vitória AI** no N8N; sem ela, usa o mesmo servidor N8N cadastrado em Configurações → Integrações
 
 ## Webhooks / API para o N8N

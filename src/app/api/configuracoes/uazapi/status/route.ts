@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireDona } from "@/lib/auth";
 import {
-  configUazapi,
   consultarStatus,
   ERRO_SEM_CONFIG,
   estadoDeFalha,
@@ -9,6 +8,7 @@ import {
   interpretarEstado,
   respostaSegura,
 } from "@/lib/uazapi";
+import { obterConfigUazapi } from "@/lib/uazapi-config";
 
 /**
  * GET /api/configuracoes/uazapi/status[?forcar=1]
@@ -23,7 +23,7 @@ import {
 export async function GET(request: Request) {
   await requireDona();
 
-  const config = configUazapi();
+  const config = await obterConfigUazapi();
   if (!config) return NextResponse.json({ error: ERRO_SEM_CONFIG, configurado: false }, { status: 400 });
 
   const forcar = new URL(request.url).searchParams.get("forcar") === "1";
@@ -31,6 +31,7 @@ export async function GET(request: Request) {
   const resposta = await consultarStatus(config, { forcar });
   const base = {
     servidor: hostDoServidor(config.baseUrl),
+    origem: config.origem,
     verificadoEm: new Date().toISOString(),
     latenciaMs: Date.now() - inicio,
   };

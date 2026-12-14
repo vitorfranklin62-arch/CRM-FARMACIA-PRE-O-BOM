@@ -1,3 +1,4 @@
+import { obterConfigUazapi } from "@/lib/uazapi-config";
 import { createServiceClient } from "@/lib/supabase/server";
 import { normalizarTelefone } from "@/lib/telefone";
 
@@ -58,14 +59,13 @@ export async function registrarOptout(clienteId: string, telefone: string): Prom
 }
 
 async function enviarConfirmacao(telefone: string) {
-  const baseUrl = process.env.UAIZAP_BASE_URL;
-  const apiKey = process.env.UAIZAP_API_KEY;
-  if (!baseUrl || !apiKey) return;
+  const config = await obterConfigUazapi();
+  if (!config) return;
 
   try {
-    await fetch(`${baseUrl.replace(/\/$/, "")}/send/text`, {
+    await fetch(`${config.baseUrl}/send/text`, {
       method: "POST",
-      headers: { token: apiKey, "Content-Type": "application/json", Accept: "application/json" },
+      headers: { token: config.token, "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ number: normalizarTelefone(telefone), text: CONFIRMACAO, delay: 2000 }),
       signal: AbortSignal.timeout(15_000),
     });

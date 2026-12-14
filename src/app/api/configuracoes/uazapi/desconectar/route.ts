@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireDona } from "@/lib/auth";
-import { chamarUazapi, configUazapi, ERRO_SEM_CONFIG, interpretarEstado, limparCacheStatus, respostaSegura } from "@/lib/uazapi";
+import { chamarUazapi, ERRO_SEM_CONFIG, interpretarEstado, limparCacheStatus, respostaSegura } from "@/lib/uazapi";
+import { obterConfigUazapi } from "@/lib/uazapi-config";
 import { logAudit } from "@/lib/audit";
 import { createClient } from "@/lib/supabase/server";
 
@@ -12,7 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 export async function POST() {
   const usuario = await requireDona();
 
-  const config = configUazapi();
+  const config = await obterConfigUazapi();
   if (!config) return NextResponse.json({ error: ERRO_SEM_CONFIG, configurado: false }, { status: 400 });
 
   const resposta = await chamarUazapi(config, "/instance/disconnect", { method: "POST" });

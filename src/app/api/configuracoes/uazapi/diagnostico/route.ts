@@ -4,13 +4,13 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/rate-limit";
 import {
   chamarUazapi,
-  configUazapi,
   consultarStatus,
   ERRO_SEM_CONFIG,
   hostDoServidor,
   interpretarEstado,
   interpretarWebhooks,
 } from "@/lib/uazapi";
+import { obterConfigUazapi } from "@/lib/uazapi-config";
 import {
   causaProvavel,
   checkBanco,
@@ -55,7 +55,7 @@ export async function GET() {
   const limite = rateLimit(`diagnostico-whatsapp:${usuario.id}`, { limit: 6, windowMs: 60_000 });
   if (!limite.success) return NextResponse.json({ error: "Aguarde alguns segundos antes de rodar o diagnóstico de novo." }, { status: 429 });
 
-  const config = configUazapi();
+  const config = await obterConfigUazapi();
   if (!config) return NextResponse.json({ error: ERRO_SEM_CONFIG, configurado: false }, { status: 400 });
   const servidor = hostDoServidor(config.baseUrl);
   const service = createServiceClient();

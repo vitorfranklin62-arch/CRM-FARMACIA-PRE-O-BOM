@@ -1,5 +1,6 @@
 import { createServiceClient } from "@/lib/supabase/server";
-import { chamarUazapi, configUazapi, interpretarEstado } from "@/lib/uazapi";
+import { chamarUazapi, interpretarEstado } from "@/lib/uazapi";
+import { obterConfigUazapi } from "@/lib/uazapi-config";
 import { VALIDADE_LINK_ENVIO_SEG, linkDaImagemParaEnvio } from "@/lib/campanhas/midia";
 import {
   CFG,
@@ -37,7 +38,7 @@ import type { Campanha, CampanhaEnvio, CampanhaLote, CampanhaLoteStatus, FiltroC
  *   GET  /instance/wa_messages_limits → { can_send_new_messages, message_ptbr, ... }
  */
 
-type ConfigUazapi = NonNullable<ReturnType<typeof configUazapi>>;
+type ConfigUazapi = import("@/lib/uazapi").ConfigUazapi;
 type Supabase = ReturnType<typeof createServiceClient>;
 
 const LOTE_ABERTO: CampanhaLoteStatus[] = ["criando", "agendado", "enviando", "pausado"];
@@ -61,7 +62,7 @@ export function processarCampanhas(): Promise<ResultadoRodada> {
 }
 
 async function rodada(): Promise<ResultadoRodada> {
-  const config = configUazapi();
+  const config = await obterConfigUazapi();
   if (!config) return { ok: false, acoes: ["UAIZAP_BASE_URL/UAIZAP_API_KEY não configurados — nada a fazer."] };
 
   const supabase = createServiceClient();

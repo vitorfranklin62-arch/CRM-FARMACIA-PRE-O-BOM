@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireDona } from "@/lib/auth";
-import { chamarUazapi, configUazapi, ERRO_SEM_CONFIG, interpretarEstado, limparCacheStatus, respostaSegura } from "@/lib/uazapi";
+import { chamarUazapi, ERRO_SEM_CONFIG, interpretarEstado, limparCacheStatus, respostaSegura } from "@/lib/uazapi";
+import { obterConfigUazapi } from "@/lib/uazapi-config";
 import { telefoneParaWhatsapp } from "@/lib/telefone";
 
 const corpoSchema = z.object({ telefone: z.string().trim().max(30).optional() }).optional();
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
 
 async function conectar(request: Request): Promise<Response> {
 
-  const config = configUazapi();
+  const config = await obterConfigUazapi();
   if (!config) return NextResponse.json({ error: ERRO_SEM_CONFIG, configurado: false }, { status: 400 });
 
   const corpo = corpoSchema.safeParse(await request.json().catch(() => undefined));
