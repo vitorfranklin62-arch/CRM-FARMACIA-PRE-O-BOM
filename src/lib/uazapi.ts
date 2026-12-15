@@ -443,3 +443,40 @@ export function consultarStatus(config: { baseUrl: string; token: string }, { fo
 export function limparCacheStatus() {
   cacheStatus = null;
 }
+
+/**
+ * Instância do servidor, como aparece pra dona escolher quando ela cola o
+ * Admin Token. NUNCA leva o token da instância (esse só existe no servidor).
+ */
+export type InstanciaResumo = {
+  id: string;
+  nome: string;
+  situacao: SituacaoWhatsapp;
+  perfilNome: string | null;
+  numero: string | null;
+};
+
+/** Item cru de GET /instance/all (com token), só pra uso no servidor. */
+export type InstanciaBruta = { id: string; token: string; resumo: InstanciaResumo };
+
+/** Lê a resposta de GET /instance/all (array de instâncias) sem expor tokens no resumo. */
+export function lerInstancias(dados: unknown): InstanciaBruta[] {
+  const lista = Array.isArray(dados) ? dados : objeto(dados) && Array.isArray(objeto(dados)!.instances) ? (objeto(dados)!.instances as unknown[]) : [];
+  return lista
+    .map((item) => objeto(item))
+    .filter((i): i is Record<string, unknown> => !!i && !!texto(i.id) && !!texto(i.token))
+    .map((i) => {
+      const estado = interpretarEstado({ instance: i });
+      return {
+        id: texto(i.id)!,
+        token: texto(i.token)!,
+        resumo: {
+          id: texto(i.id)!,
+          nome: texto(i.name) ?? "(sem nome)",
+          situacao: estado.situacao,
+          perfilNome: texto(i.profileName),
+          numero: estado.perfil.numero,
+        },
+      };
+    });
+}

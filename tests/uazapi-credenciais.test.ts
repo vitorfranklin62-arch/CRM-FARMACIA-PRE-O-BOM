@@ -14,6 +14,7 @@ import * as credenciais from "../src/app/api/configuracoes/uazapi/credenciais/ro
 import * as status from "../src/app/api/configuracoes/uazapi/status/route.ts";
 import * as conectar from "../src/app/api/configuracoes/uazapi/conectar/route.ts";
 import * as webhook from "../src/app/api/webhooks/uazapi/route.ts";
+import * as instancias from "../src/app/api/configuracoes/uazapi/instancias/route.ts";
 
 process.env.CREDENCIAIS_CHAVE = "chave-de-teste-bem-longa-e-aleatoria";
 process.env.UAIZAP_BASE_URL = "https://antigo.uazapi.com";
@@ -32,6 +33,9 @@ type Chamada = { host: string; caminho: string; cabecalhos: Record<string, strin
 let chamadas: Chamada[] = [];
 /** Simula a uazapi: só aceita NOVO.token em conectflyapp; ADMIN só nos endpoints admin. */
 let respostaStatus: unknown = DESCONECTADO;
+/** Instâncias que GET /instance/all devolve com o ADMIN. */
+let listaInstancias: unknown[] = [];
+let criadas: unknown[] = [];
 
 mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
   const u = new URL(url);
@@ -40,7 +44,12 @@ mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
   const json = (status: number, corpo: unknown) =>
     new Response(JSON.stringify(corpo), { status, headers: { "content-type": "application/json" } });
   if (u.host !== "conectflyapp.uazapi.com") return json(401, { error: "Invalid token" });
-  if (u.pathname === "/instance/all") return cabecalhos.admintoken === ADMIN ? json(200, []) : json(401, { error: "Invalid AdminToken" });
+  if (u.pathname === "/instance/all") return cabecalhos.admintoken === ADMIN ? json(200, listaInstancias) : json(401, { error: "Invalid AdminToken" });
+  if (u.pathname === "/instance/create") {
+    if (cabecalhos.admintoken !== ADMIN) return json(403, { error: "Invalid AdminToken Header" });
+    criadas.push(JSON.parse(String(init?.body ?? "{}")));
+    return json(200, { response: "Instance created successfully", token: NOVO.token, instance: { id: "novo", token: NOVO.token, status: "disconnected" } });
+  }
   if (cabecalhos.token !== NOVO.token) return json(401, { error: "Invalid token" });
   if (u.pathname === "/instance/status") return json(200, respostaStatus);
   if (u.pathname === "/instance/connect") return json(200, { ...DESCONECTADO, instance: { status: "connecting", qrcode: "data:image/png;base64," + "A".repeat(40) } });
@@ -63,6 +72,8 @@ beforeEach(() => {
   sessao.papel = "dona";
   chamadas = [];
   respostaStatus = DESCONECTADO;
+  listaInstancias = [];
+  criadas = [];
   limparCacheConfigUazapi();
   limparCacheStatus();
   _reiniciarCircuitos();
@@ -187,4 +198,71 @@ test("resumo da tela nunca traz o token", async () => {
   await post({ acao: "salvar", baseUrl: NOVO.baseUrl, token: NOVO.token });
   const info = await infoConfigUazapi();
   assert.ok(!JSON.stringify(info).includes(NOVO.token));
+});
+
+function postInstancias(corpo: unknown) {
+  return instancias.POST(
+    new Request("http://crm/api/configuracoes/uazapi/instancias", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(corpo),
+    })
+  );
+}
+
+test("Admin Token colado: a tela recebe o aviso pra escolher a instância", async () => {
+  const json = await (await post({ acao: "salvar", baseUrl: NOVO.baseUrl, token: ADMIN })).json();
+  assert.equal(json.adminDetectado, true);
+});
+
+test("listar instâncias com o Admin Token: nome e status, nunca tokens", async () => {
+  listaInstancias = [
+    { id: "i1", token: NOVO.token, name: "FARMACIA", status: "disconnected" },
+    { id: "i2", token: "token-de-outra-loja-5555", name: "outra", status: "connected", profileName: "Loja", owner: "5571988887777" },
+  ];
+  const res = await postInstancias({ acao: "listar", baseUrl: NOVO.baseUrl, adminToken: ADMIN });
+  const texto = await res.text();
+  assert.equal(res.status, 200);
+  assert.ok(!texto.includes(NOVO.token) && !texto.includes("token-de-outra-loja") && !texto.includes(ADMIN), "token vazou");
+  const json = JSON.parse(texto);
+  assert.deepEqual(json.instancias.map((i: { nome: string }) => i.nome), ["FARMACIA", "outra"]);
+  assert.equal(json.instancias[1].situacao, "conectado");
+  assert.equal(json.instancias[1].numero, "5571988887777");
+});
+
+test("usar instância: salva o token DELA (não o admin) e passa a valer", async () => {
+  listaInstancias = [{ id: "i1", token: NOVO.token, name: "FARMACIA", status: "disconnected" }];
+  const res = await postInstancias({ acao: "usar", baseUrl: NOVO.baseUrl, adminToken: ADMIN, instanciaId: "i1" });
+  const texto = await res.text();
+  assert.equal(res.status, 200);
+  assert.ok(!texto.includes(NOVO.token) && !texto.includes(ADMIN));
+  assert.equal(JSON.parse(texto).salvo, true);
+  limparCacheConfigUazapi();
+  const ativa = await obterConfigUazapi();
+  assert.equal(ativa?.token, NOVO.token);
+  assert.equal(ativa?.origem, "painel");
+  const tudo = JSON.stringify(banco.tabelas);
+  assert.ok(!tudo.includes(ADMIN), "admin token foi gravado");
+});
+
+test("usar instância inexistente ou admin errado: nada salvo", async () => {
+  listaInstancias = [{ id: "i1", token: NOVO.token, name: "FARMACIA" }];
+  assert.equal((await postInstancias({ acao: "usar", baseUrl: NOVO.baseUrl, adminToken: ADMIN, instanciaId: "zz" })).status, 404);
+  const errado = await postInstancias({ acao: "listar", baseUrl: NOVO.baseUrl, adminToken: "admin-errado-0000" });
+  assert.equal(errado.status, 422);
+  assert.match((await errado.json()).error, /recusou esse Admin Token/);
+  assert.equal(banco.tabelas.integracao_credenciais.length, 0);
+});
+
+test("criar instância nova: cria com o nome padrão e salva o token devolvido", async () => {
+  const res = await postInstancias({ acao: "criar", baseUrl: NOVO.baseUrl, adminToken: ADMIN });
+  assert.equal(res.status, 200);
+  assert.equal((criadas[0] as { name: string }).name, "farmacia-preco-bom");
+  limparCacheConfigUazapi();
+  assert.equal((await obterConfigUazapi())?.token, NOVO.token);
+});
+
+test("funcionária não pode listar instâncias", async () => {
+  sessao.papel = "funcionaria";
+  await assert.rejects(() => postInstancias({ acao: "listar", baseUrl: NOVO.baseUrl, adminToken: ADMIN }));
 });
