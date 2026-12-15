@@ -43,7 +43,7 @@ export async function GET() {
 
 type Validacao =
   | { ok: true; estado: EstadoWhatsapp }
-  | { ok: false; status: number; erro: string; estado: EstadoWhatsapp };
+  | { ok: false; status: number; erro: string; estado: EstadoWhatsapp; adminDetectado?: boolean };
 
 /** Confere as credenciais na uazapi. Em 401, descobre se colaram o Admin Token por engano. */
 async function validar(config: ConfigUazapi): Promise<Validacao> {
@@ -51,14 +51,16 @@ async function validar(config: ConfigUazapi): Promise<Validacao> {
   if (status.ok) return { ok: true, estado: interpretarEstado(status.dados) };
 
   let erro = status.erro;
+  let adminDetectado = false;
   if (status.status === 401) {
     const comoAdmin = await chamarUazapi(config, "/instance/all", { admin: true, tentativas: 1 });
     if (comoAdmin.ok) {
+      adminDetectado = true;
       erro =
-        "Esse é o ADMIN TOKEN do servidor, não o token da instância. No painel da uazapi, abra a instância da farmácia (ou crie uma em \"Nova Instância\") e copie o token DELA.";
+        "Esse é o ADMIN TOKEN do servidor, não o token da instância. Escolha abaixo a instância da farmácia (ou crie uma) que o CRM pega o token certo sozinho.";
     }
   }
-  return { ok: false, status: status.status, erro, estado: estadoDeFalha(status.status, erro) };
+  return { ok: false, status: status.status, erro, estado: estadoDeFalha(status.status, erro), adminDetectado };
 }
 
 export async function POST(request: Request) {
@@ -100,7 +102,7 @@ export async function POST(request: Request) {
   if (!r.ok) {
     // Nada é salvo: a configuração anterior continua valendo.
     return NextResponse.json(
-      { ok: false, estado: r.estado, servidor: hostDoServidor(baseUrl), error: r.erro, salvo: false },
+      { ok: false, estado: r.estado, servidor: hostDoServidor(baseUrl), error: r.erro, salvo: false, adminDetectado: r.adminDetectado === true },
       { status: 422 }
     );
   }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, Loader2, Save, PlugZap, Eye, EyeOff, CheckCircle2, AlertCircle, ChevronDown } from "lucide-react";
+import { KeyRound, Loader2, Save, PlugZap, Eye, EyeOff, CheckCircle2, AlertCircle, ChevronDown, Plus, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Field";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,15 @@ type Info = {
 };
 
 type Resultado = { tipo: "ok" | "erro"; texto: string } | null;
+
+type Instancia = { id: string; nome: string; situacao: string; perfilNome: string | null; numero: string | null };
+
+const ROTULO_SITUACAO: Record<string, string> = {
+  conectado: "conectada",
+  conectando: "conectando",
+  desconectado: "desconectada",
+  hibernado: "hibernada",
+};
 
 async function lerJson(res: Response): Promise<Record<string, unknown> | null> {
   try {
@@ -39,6 +48,11 @@ export function CredenciaisUazapi({ abrir, aoSalvar }: { abrir: boolean; aoSalva
   const [verToken, setVerToken] = useState(false);
   const [acao, setAcao] = useState<"testar" | "salvar" | null>(null);
   const [resultado, setResultado] = useState<Resultado>(null);
+  // Admin Token colado por engano: fica só na memória da tela enquanto a dona
+  // escolhe a instância — o servidor usa e descarta, nunca grava.
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [instancias, setInstancias] = useState<Instancia[] | null>(null);
+  const [acaoInstancia, setAcaoInstancia] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     const res = await fetch("/api/configuracoes/uazapi/credenciais", { cache: "no-store" }).catch(() => null);
@@ -69,6 +83,12 @@ export function CredenciaisUazapi({ abrir, aoSalvar }: { abrir: boolean; aoSalva
         body: JSON.stringify(corpo),
       });
       const json = await lerJson(res);
+      if (json?.adminDetectado === true) {
+        setResultado({ tipo: "erro", texto: String(json.error) });
+        setAdminToken(token.trim());
+        await chamarInstancias("listar", token.trim());
+        return;
+      }
       if (!res.ok || !json?.ok) {
         setResultado({ tipo: "erro", texto: String(json?.error ?? `Falha (HTTP ${res.status}).`) + (tipo === "salvar" ? " Nada foi alterado." : "") });
         return;
@@ -96,6 +116,56 @@ export function CredenciaisUazapi({ abrir, aoSalvar }: { abrir: boolean; aoSalva
       setResultado({ tipo: "erro", texto: "Não foi possível falar com o servidor do CRM." });
     } finally {
       setAcao(null);
+    }
+  }
+
+  function concluido(conectado: boolean, nome: string) {
+    setToken("");
+    setVerToken(false);
+    setAdminToken(null);
+    setInstancias(null);
+    setResultado({
+      tipo: "ok",
+      texto: conectado
+        ? `Pronto: instância "${nome}" salva e o WhatsApp dela já está conectado.`
+        : `Pronto: instância "${nome}" salva. Agora clique em Gerar QR code (acima) e leia com o celular da farmácia.`,
+    });
+  }
+
+  /** Lista, usa ou cria instância com o Admin Token (o servidor pega o token certo sozinho). */
+  async function chamarInstancias(acaoReq: "listar" | "usar" | "criar", admin = adminToken, instancia?: Instancia) {
+    if (!admin) return;
+    if (
+      acaoReq === "criar" &&
+      !confirm(
+        "Criar uma instância NOVA no servidor da uazapi?\n\nUse só se a farmácia ainda não tem instância nesse servidor. Dependendo do plano, cada instância conta no limite contratado."
+      )
+    )
+      return;
+    setAcaoInstancia(instancia?.id ?? acaoReq);
+    try {
+      const res = await fetch("/api/configuracoes/uazapi/instancias", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acao: acaoReq, baseUrl, adminToken: admin, instanciaId: instancia?.id }),
+      });
+      const json = await lerJson(res);
+      if (!res.ok || !json?.ok) {
+        setResultado({ tipo: "erro", texto: String(json?.error ?? `Falha (HTTP ${res.status}).`) });
+        return;
+      }
+      if (acaoReq === "listar") {
+        setInstancias((json.instancias as Instancia[]) ?? []);
+        return;
+      }
+      await carregar();
+      aoSalvar();
+      const situacao = (json.estado as { situacao?: string } | undefined)?.situacao;
+      concluido(situacao === "conectado", instancia?.nome ?? "nova");
+    } catch {
+      setResultado({ tipo: "erro", texto: "Não foi possível falar com o servidor do CRM." });
+    } finally {
+      setAcaoInstancia(null);
     }
   }
 
@@ -161,8 +231,8 @@ export function CredenciaisUazapi({ abrir, aoSalvar }: { abrir: boolean; aoSalva
               </button>
             </div>
             <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
-              Use o token da <strong>instância</strong> (painel da uazapi → abra a instância da farmácia). O <strong>Admin Token</strong> do servidor não
-              serve e não deve ser colado aqui.
+              Use o token da <strong>instância</strong> (painel da uazapi → abra a instância da farmácia). Se você só tiver o <strong>Admin Token</strong> do
+              servidor, pode colar: o CRM lista as instâncias e pega o token certo sozinho (o Admin Token não fica salvo).
             </p>
           </div>
 
@@ -178,6 +248,52 @@ export function CredenciaisUazapi({ abrir, aoSalvar }: { abrir: boolean; aoSalva
               {resultado.tipo === "ok" ? <CheckCircle2 size={14} className="mt-0.5 shrink-0" /> : <AlertCircle size={14} className="mt-0.5 shrink-0" />}
               {resultado.texto}
             </p>
+          )}
+
+          {adminToken && instancias && (
+            <div className="space-y-2 rounded-xl bg-brand-50/50 p-3 ring-1 ring-inset ring-brand-100 dark:bg-white/5 dark:ring-white/10">
+              <p className="text-xs font-semibold text-gray-700 dark:text-gray-200">
+                {instancias.length > 0 ? "Qual destas instâncias é a da farmácia?" : "Nenhuma instância existe ainda neste servidor."}
+              </p>
+              {instancias.map((i) => (
+                <div key={i.id} className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-xs shadow-sm dark:bg-white/10">
+                  <Smartphone size={14} className="shrink-0 text-brand-600 dark:text-brand-300" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-gray-800 dark:text-gray-100">{i.nome}</p>
+                    <p className="truncate text-[11px] text-gray-500 dark:text-gray-400">
+                      {ROTULO_SITUACAO[i.situacao] ?? i.situacao}
+                      {i.perfilNome && ` · ${i.perfilNome}`}
+                      {i.numero && ` · ${i.numero}`}
+                    </p>
+                  </div>
+                  <Button type="button" size="sm" onClick={() => chamarInstancias("usar", adminToken, i)} disabled={acaoInstancia !== null}>
+                    {acaoInstancia === i.id ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
+                    Usar esta
+                  </Button>
+                </div>
+              ))}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button type="button" size="sm" variant="secondary" onClick={() => chamarInstancias("criar")} disabled={acaoInstancia !== null}>
+                  {acaoInstancia === "criar" ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+                  Criar instância nova
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setAdminToken(null);
+                    setInstancias(null);
+                  }}
+                  disabled={acaoInstancia !== null}
+                >
+                  Cancelar
+                </Button>
+              </div>
+              <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                O Admin Token é usado só agora pra achar a instância e não fica salvo no CRM.
+              </p>
+            </div>
           )}
 
           <div className="flex flex-wrap gap-2">
