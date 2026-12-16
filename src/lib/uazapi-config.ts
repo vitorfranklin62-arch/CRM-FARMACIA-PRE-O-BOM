@@ -32,9 +32,18 @@ export type InfoConfigUazapi = {
 };
 
 const CACHE_MS = 30_000;
+/** Leitura que caiu na reserva por falha do banco: cache curto, pra voltar ao painel logo. */
+const CACHE_FALHA_MS = 5_000;
 let cache: { ate: number; valor: Promise<Lido> } | null = null;
 
-type Lido = { ativa: ConfigUazapiAtiva | null; atualizadoEm: string | null; tokenFinal: string | null; painelIlegivel: boolean };
+type Lido = {
+  ativa: ConfigUazapiAtiva | null;
+  atualizadoEm: string | null;
+  tokenFinal: string | null;
+  painelIlegivel: boolean;
+  /** true = o banco falhou e a leitura é provisória (cache curto). */
+  provisorio?: boolean;
+};
 
 /** Aceita só https e guarda só a origem (sem caminho, query ou barra final). */
 export function normalizarBaseUrl(entrada: string): string | null {
@@ -53,13 +62,28 @@ export function mascararToken(final: string | null | undefined): string | null {
   return final ? `••••${final}` : null;
 }
 
+function tabelaInexistente(error: { code?: string; message?: string }): boolean {
+  return error.code === "42P01" || error.code === "PGRST205" || /does not exist|could not find/i.test(error.message ?? "");
+}
+
+/**
+ * Regra de prioridade (explícita):
+ *  - existe credencial salva pelo painel → vale SÓ ela. Se ela não abrir (chave
+ *    de cifra trocada), o CRM NÃO volta para as variáveis de ambiente: o token
+ *    antigo de lá gerava "401 credenciais inválidas" sem ninguém entender por quê.
+ *    A tela pede pra salvar de novo.
+ *  - não existe credencial no painel (ou a tabela ainda não foi criada) → variáveis.
+ *  - banco fora do ar → variáveis, mas com cache curto (5s) pra não prender a
+ *    configuração antiga por 30s.
+ */
 async function lerDoBanco(): Promise<Lido> {
   const ambiente = configUazapiAmbiente();
-  const reserva = (painelIlegivel = false): Lido => ({
+  const reserva = (provisorio = false): Lido => ({
     ativa: ambiente ? { ...ambiente, origem: "ambiente" } : null,
     atualizadoEm: null,
     tokenFinal: ambiente ? ambiente.token.slice(-4) : null,
-    painelIlegivel,
+    painelIlegivel: false,
+    provisorio,
   });
   try {
     const { data, error } = await createServiceClient()
@@ -67,21 +91,30 @@ async function lerDoBanco(): Promise<Lido> {
       .select("base_url, token_cifrado, token_final, atualizado_em")
       .eq("chave", "uazapi")
       .maybeSingle();
-    // Tabela ainda não criada (migração pendente) ou banco fora: segue com o ambiente.
-    if (error || !data) return reserva();
+    if (error) return reserva(!tabelaInexistente(error));
+    if (!data) return reserva();
     const linha = data as { base_url: string; token_cifrado: string; token_final: string; atualizado_em: string };
     const token = decifrar(linha.token_cifrado);
     const baseUrl = normalizarBaseUrl(linha.base_url);
-    if (!token || !baseUrl) return reserva(true);
+    if (!token || !baseUrl) {
+      return { ativa: null, atualizadoEm: linha.atualizado_em, tokenFinal: linha.token_final, painelIlegivel: true };
+    }
     return { ativa: { baseUrl, token, origem: "painel" }, atualizadoEm: linha.atualizado_em, tokenFinal: linha.token_final, painelIlegivel: false };
   } catch {
-    return reserva();
+    return reserva(true);
   }
 }
 
 function lido(): Promise<Lido> {
   const agora = Date.now();
-  if (!cache || cache.ate <= agora) cache = { ate: agora + CACHE_MS, valor: lerDoBanco() };
+  if (!cache || cache.ate <= agora) {
+    const valor = lerDoBanco();
+    const entrada = { ate: agora + CACHE_MS, valor };
+    cache = entrada;
+    valor.then((l) => {
+      if (l.provisorio && cache === entrada) entrada.ate = Date.now() + CACHE_FALHA_MS;
+    });
+  }
   return cache.valor;
 }
 
@@ -124,7 +157,7 @@ export async function salvarConfigUazapi(config: ConfigUazapi, usuarioId: string
     );
   limparCacheConfigUazapi();
   if (error) {
-    const semTabela = error.code === "42P01" || error.code === "PGRST205" || /does not exist|could not find/i.test(error.message);
+    const semTabela = tabelaInexistente(error);
     return {
       ok: false,
       erro: semTabela
