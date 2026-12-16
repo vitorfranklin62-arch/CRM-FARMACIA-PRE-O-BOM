@@ -106,6 +106,35 @@ test("sem nada salvo no painel, vale a variável de ambiente", async () => {
   assert.deepEqual(c, { baseUrl: "https://antigo.uazapi.com", token: "token-antigo-do-ambiente", origem: "ambiente" });
 });
 
+test("credencial do painel que não abre NÃO volta para o token antigo das variáveis", async () => {
+  const original = process.env.CREDENCIAIS_CHAVE;
+  process.env.CREDENCIAIS_CHAVE = "chave-que-foi-trocada";
+  const cifrado = cifrar(NOVO.token);
+  process.env.CREDENCIAIS_CHAVE = original;
+  banco.tabelas.integracao_credenciais = [
+    { chave: "uazapi", base_url: NOVO.baseUrl, token_cifrado: cifrado, token_final: "1234", atualizado_em: "2026-12-16T12:00:00Z" },
+  ];
+  assert.equal(await obterConfigUazapi(), null);
+  const info = await infoConfigUazapi();
+  assert.equal(info.painelIlegivel, true);
+  assert.equal(info.configurado, false);
+  assert.equal(info.tokenMascarado, "••••1234");
+  // Nenhuma chamada sai com o token antigo do ambiente.
+  const res = await status.GET(new Request("http://crm/api/configuracoes/uazapi/status"));
+  assert.equal(chamadas.filter((c) => c.cabecalhos.token === "token-antigo-do-ambiente").length, 0);
+  assert.notEqual(res.status, 200);
+});
+
+test("credencial salva pelo painel tem prioridade sobre as variáveis de ambiente", async () => {
+  banco.tabelas.integracao_credenciais = [
+    { chave: "uazapi", base_url: NOVO.baseUrl, token_cifrado: cifrar(NOVO.token), token_final: "1234", atualizado_em: "2026-12-16T12:00:00Z" },
+  ];
+  assert.deepEqual(await obterConfigUazapi(), { ...NOVO, origem: "painel" });
+  await status.GET(new Request("http://crm/api/configuracoes/uazapi/status"));
+  assert.ok(chamadas.length > 0);
+  assert.ok(chamadas.every((c) => c.host === "conectflyapp.uazapi.com" && c.cabecalhos.token === NOVO.token));
+});
+
 test("token antigo (401) não é salvo e a configuração anterior continua", async () => {
   const res = await post({ acao: "salvar", baseUrl: NOVO.baseUrl, token: "token-antigo-do-ambiente" });
   assert.equal(res.status, 422);
