@@ -98,7 +98,7 @@ export async function POST(request: Request) {
 
   const baseUrl = normalizarBaseUrl(corpo.data.baseUrl);
   if (!baseUrl) {
-    return NextResponse.json({ error: "Informe a URL do servidor com https, ex.: https://suaempresa.uazapi.com" }, { status: 400 });
+    return NextResponse.json({ error: "Informe a URL do servidor com https, ex.: https://suaempresa.orkesio.dev" }, { status: 400 });
   }
   const admin = { baseUrl, token: adminToken };
 

@@ -203,7 +203,7 @@ export function CredenciaisUazapi({ abrir, aoSalvar }: { abrir: boolean; aoSalva
               id="uazapi_base_url"
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="https://suaempresa.uazapi.com"
+              placeholder="https://suaempresa.orkesio.dev"
               autoComplete="off"
               spellCheck={false}
             />
