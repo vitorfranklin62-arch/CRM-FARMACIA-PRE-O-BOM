@@ -1,13 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, AlertTriangle, CheckCircle2, CircleSlash, Loader2, Stethoscope, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, CircleSlash, Loader2, Stethoscope, Wrench, XCircle } from "lucide-react";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import type { Check, NivelCheck } from "@/lib/diagnostico-whatsapp";
 
-type Resultado = { servidor: string; executadoEm: string; checks: Check[]; causaProvavel: string | null };
+type Resultado = { servidor: string; executadoEm: string; checks: Check[]; causaProvavel: string | null; reparoDisponivel?: boolean };
 
 const ICONE: Record<NivelCheck, { icone: typeof CheckCircle2; cor: string; rotulo: string }> = {
   ok: { icone: CheckCircle2, cor: "text-emerald-500", rotulo: "OK" },
@@ -25,6 +25,30 @@ export function DiagnosticoIntegracao() {
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [rodando, setRodando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+
+  const [reparando, setReparando] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
+
+  /** Recria/corrige só o webhook do n8n (URL de produção) e roda o diagnóstico de novo. */
+  async function repararWebhook() {
+    if (reparando) return;
+    setReparando(true);
+    setAviso(null);
+    try {
+      const res = await fetch("/api/configuracoes/uazapi/reparar-webhook", { method: "POST" });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setAviso(json?.error ?? `O reparo falhou (HTTP ${res.status}).`);
+        return;
+      }
+      setAviso(json?.acao === "nada" ? "O webhook já estava correto." : "Webhook corrigido. Confira o resultado abaixo.");
+    } catch (e) {
+      setAviso(e instanceof Error ? e.message : "Não foi possível falar com o servidor do CRM.");
+    } finally {
+      setReparando(false);
+    }
+    await executar();
+  }
 
   async function executar() {
     if (rodando) return;
@@ -74,6 +98,13 @@ export function DiagnosticoIntegracao() {
               <p className="rounded-xl bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-200 dark:ring-emerald-400/20">
                 Nenhuma falha encontrada.
               </p>
+            )}
+            {aviso && <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm text-gray-700 dark:bg-white/5 dark:text-gray-200">{aviso}</p>}
+            {resultado.checks.some((c) => c.id === "webhook" && c.nivel === "falha") && (
+              <Button type="button" onClick={repararWebhook} disabled={reparando || !resultado.reparoDisponivel} className="w-full">
+                {reparando ? <Loader2 size={15} className="animate-spin" /> : <Wrench size={15} />}
+                {resultado.reparoDisponivel ? "Reparar webhook" : "Reparar webhook (defina N8N_MENSAGEM_WEBHOOK_URL no servidor)"}
+              </Button>
             )}
             <ul className="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-100 dark:divide-white/5 dark:ring-white/10">
               {resultado.checks.map((c) => {
