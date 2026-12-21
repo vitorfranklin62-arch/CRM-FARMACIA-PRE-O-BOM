@@ -5,6 +5,7 @@
  * cliente — só estados, horários e contagens.
  */
 import type { EstadoWhatsapp, WebhookResumo } from "@/lib/uazapi";
+import type { AnaliseWebhook } from "@/lib/integracao-webhook";
 
 export type NivelCheck = "ok" | "alerta" | "falha" | "ignorado";
 
@@ -73,6 +74,19 @@ export function checkWebhooks(webhooks: WebhookResumo[] | null, statusHttp: numb
     return { ...base, nivel: "alerta", detalhe: `Ativo para ${comErro.destino}, mas a última entrega falhou: ${comErro.ultimoErro}` };
   }
   return { ...base, nivel: "ok", detalhe: `Ativo para ${mensagens.map((w) => w.destino).join(", ")}.` };
+}
+
+/**
+ * Webhook conferido contra a URL de PRODUÇÃO do n8n (N8N_MENSAGEM_WEBHOOK_URL).
+ * Sem essa referência, cai na checagem genérica (existe webhook com "messages").
+ */
+export function checkWebhookDestino(analise: AnaliseWebhook, generico: Check): Check {
+  const base = { id: "webhook", nome: "Webhook (WhatsApp → n8n)" };
+  if (analise.situacao === "sem_referencia" || analise.situacao === "ilegivel") return generico;
+  if (analise.situacao === "ok") {
+    return generico.nivel === "alerta" ? generico : { ...base, nivel: "ok", detalhe: analise.detalhe };
+  }
+  return { ...base, nivel: "falha", detalhe: analise.detalhe };
 }
 
 export function checkN8n(statusHttp: number | null, latenciaMs: number | null, configurado: boolean): Check {

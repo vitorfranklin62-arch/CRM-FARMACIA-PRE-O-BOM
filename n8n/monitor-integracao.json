@@ -1,0 +1,88 @@
+{
+  "name": "Farmácia Preço Bom - Monitor da integração (5 min)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "6d1f7a52-3b0e-4f5e-9a55-0a1c2b3d4e51",
+      "name": "A cada 5 min"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://conectfly-crm-farmacia.lnuwza.easypanel.host/api/automacoes/monitor-integracao",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        240,
+        0
+      ],
+      "id": "7e2a8b63-4c1f-4a6f-8b66-1b2d3c4e5f62",
+      "name": "Monitorar integração no CRM",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "CRM_FARMACIA",
+          "name": "CRM Farmácia (N8N_WEBHOOK_SECRET)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "A cada 5 min": {
+      "main": [
+        [
+          {
+            "node": "Monitorar integração no CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "executionTimeout": 300
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

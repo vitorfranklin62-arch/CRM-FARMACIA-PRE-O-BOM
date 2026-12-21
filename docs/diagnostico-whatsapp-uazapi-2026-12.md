@@ -127,3 +127,30 @@ Passos (dono, o token não vai para o GitHub):
 4. Campanhas → "Ativar recibos de campanha"; o monitor do n8n cria o webhook de
    mensagens quando a instância conecta.
 5. Configurações → Diagnóstico da integração → tudo verde.
+
+## Monitor, reparo do webhook e alerta do Chat (21/12/2026)
+
+Auditoria de acessos desta data: sem acesso ao n8n, ao Supabase de produção
+(`fmujfsbkrliyiltvdvts`: o MCP nega permissão e o MCP de proxy falha) e sem o token
+da instância. Por isso a **causa raiz não foi comprovada**; o que foi feito é
+o que o CRM precisa para se auto-diagnosticar e se reparar.
+
+Novo no CRM (nada disso altera dados de clientes nem manda mensagem):
+- `N8N_MENSAGEM_WEBHOOK_URL` (Easypanel): URL de **produção** do webhook do n8n.
+  Rejeita `/webhook-test/`, http e caminhos fora de `/webhook/`.
+- Diagnóstico: o item "Webhook" agora confere o DESTINO (ausente, desativado,
+  sem `messages`, URL de teste, URL diferente) e tem o botão **Reparar webhook**
+  (só a dona). O reparo cria/atualiza só o webhook do n8n, com `wasSentByApi`
+  excluído (evita eco da própria IA); outros webhooks não são tocados.
+- Monitor `POST /api/automacoes/monitor-integracao` (importar
+  `n8n/monitor-integracao.json`, a cada 5 min, mesma credencial do tick). Guarda
+  o estado em `configuracoes.integracao_saude` e, com a instância **conectada**,
+  recria o webhook que sumiu — no máx. 3 vezes/hora e 5 min entre tentativas.
+- Chat: aviso discreto quando o monitor confirma falha (≤30 min) ou quando há
+  silêncio ≥2h em horário comercial (seg–sáb, 8h–20h Bahia) com volume
+  histórico ≥1 msg/h. Ausência de mensagem sozinha não é tratada como falha.
+
+Pendências que dependem de acesso: n8n (proteger o webhook de entrada conferindo
+o `token` da instância, retry nos nós do Supabase, credencial com token novo),
+leitura do QR code, e testes de ponta a ponta com número de teste.
+Rollback: reverter o PR; remover a variável e desativar o fluxo do monitor.

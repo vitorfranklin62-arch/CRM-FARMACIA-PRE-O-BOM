@@ -10,6 +10,7 @@ import {
   interpretarEstado,
   interpretarWebhooks,
 } from "@/lib/uazapi";
+import { analisarWebhookMensagens, urlProducaoDoN8n } from "@/lib/integracao-webhook";
 import { obterConfigUazapi } from "@/lib/uazapi-config";
 import {
   causaProvavel,
@@ -19,6 +20,7 @@ import {
   checkN8n,
   checkServidor,
   checkSessao,
+  checkWebhookDestino,
   checkWebhooks,
   type Check,
 } from "@/lib/diagnostico-whatsapp";
@@ -74,7 +76,10 @@ export async function GET() {
     checkServidor(status.valor.status, status.ms, servidor),
     checkInstancia(status.valor.status, servidor),
     checkSessao(estado),
-    checkWebhooks(webhooks.ok ? interpretarWebhooks(webhooks.dados) : null, webhooks.ok ? null : webhooks.status),
+    checkWebhookDestino(
+      webhooks.ok ? analisarWebhookMensagens(webhooks.dados, urlProducaoDoN8n(process.env.N8N_MENSAGEM_WEBHOOK_URL)) : { situacao: "ilegivel", idParaAtualizar: null, detalhe: "" },
+      checkWebhooks(webhooks.ok ? interpretarWebhooks(webhooks.dados) : null, webhooks.ok ? null : webhooks.status)
+    ),
     checkN8n(n8n.status, n8n.ms, n8n.configurado),
     checkBanco(banco.valor, banco.ms),
     checkFluxoMensagens(
@@ -89,5 +94,6 @@ export async function GET() {
     checks,
     causaProvavel: causaProvavel(checks),
     webhooks: webhooks.ok ? interpretarWebhooks(webhooks.dados) : [],
+    reparoDisponivel: !!urlProducaoDoN8n(process.env.N8N_MENSAGEM_WEBHOOK_URL),
   });
 }

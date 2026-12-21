@@ -3,6 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { estadoIa } from "@/lib/ia/estado";
 import { useParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ConversationList } from "./ConversationList";
 import { MesclarConversasButton } from "./MesclarConversasButton";
@@ -36,6 +38,19 @@ export function ChatShell({ children }: { children: React.ReactNode }) {
   const [expandido, setExpandido] = useState(false);
   const { data: conversas, isPending, isError, refetch } = useConversas();
   const { conversasNaoLidas: naoLidas } = useChatRealtime();
+
+  // Alerta discreto de integração (consulta leve a cada 5 min, sem insistir se falhar).
+  const { data: saude } = useQuery({
+    queryKey: ["chat-saude"],
+    queryFn: async () => {
+      const res = await fetch("/api/chat/saude", { cache: "no-store" });
+      if (!res.ok) return { alerta: null };
+      return (await res.json()) as { alerta: { tipo: string; mensagem: string } | null };
+    },
+    refetchInterval: 5 * 60_000,
+    staleTime: 4 * 60_000,
+    retry: false,
+  });
 
   // Quantas conversas estão esperando alguém da farmácia responder.
   // Pausa de poucos minutos (a própria equipe acabou de responder) não conta.
@@ -76,6 +91,15 @@ export function ChatShell({ children }: { children: React.ReactNode }) {
 
   return (
     <ExpandidoContext.Provider value={{ expandido: modoExpandido, alternar }}>
+      {saude?.alerta && !modoExpandido && (
+        <p
+          role="status"
+          className="mb-2 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-400/20"
+        >
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+          {saude.alerta.mensagem}
+        </p>
+      )}
       <div
         className={cn(
           "relative flex overflow-hidden border border-white/60 bg-white/85 shadow-card-md backdrop-blur-sm dark:border-white/10 dark:bg-navy-800/60",
