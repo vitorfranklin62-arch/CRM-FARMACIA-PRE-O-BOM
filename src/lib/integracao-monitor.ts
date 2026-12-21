@@ -87,7 +87,8 @@ export async function executarMonitor(agora = new Date()): Promise<EstadoSalvo> 
   const webhooks = await chamarUazapi(config, "/webhook");
   const urlEsperada = urlProducaoDoN8n(process.env.N8N_MENSAGEM_WEBHOOK_URL);
   if (webhooks.ok) {
-    let analise = analisarWebhookMensagens(webhooks.dados, urlEsperada);
+    // uazapi devolve `null` quando não há nenhum webhook: isso é lista vazia, não erro de leitura.
+    let analise = analisarWebhookMensagens(webhooks.dados ?? [], urlEsperada);
     estado.webhook = analise.situacao;
     const reparavel = ["ausente", "inativo", "sem_evento_messages", "destino_de_teste", "destino_diferente"].includes(analise.situacao);
     // Só repara com a sessão conectada e com URL de produção conhecida e válida.
@@ -99,7 +100,7 @@ export async function executarMonitor(agora = new Date()): Promise<EstadoSalvo> 
         estado.ultimoReparo = { quando: agora.toISOString(), resultado: r.ok ? r.acao : `falhou: ${r.erro.slice(0, 120)}` };
         if (r.ok) {
           const de_novo = await chamarUazapi(config, "/webhook");
-          analise = de_novo.ok ? analisarWebhookMensagens(de_novo.dados, urlEsperada) : analise;
+          analise = de_novo.ok ? analisarWebhookMensagens(de_novo.dados ?? [], urlEsperada) : analise;
           estado.webhook = analise.situacao;
         }
       } else {

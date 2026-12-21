@@ -154,3 +154,14 @@ Pendências que dependem de acesso: n8n (proteger o webhook de entrada conferind
 o `token` da instância, retry nos nós do Supabase, credencial com token novo),
 leitura do QR code, e testes de ponta a ponta com número de teste.
 Rollback: reverter o PR; remover a variável e desativar o fluxo do monitor.
+
+## Causa raiz comprovada (21/12/2026)
+
+Evidências (n8n + Supabase de produção, só leitura):
+- Instância "farmácia preço bom" **conectada** (`loggedIn: true`, número final 3083) e token do n8n válido em `conectflyapp.uazapi.com`.
+- `GET /webhook` devolveu **corpo `null`** → a instância não tinha **nenhum** webhook.
+- Última mensagem de cliente no banco: 26/11/2026; zero execuções do fluxo "Receber Mensagem".
+- O monitor do n8n (criado em 03/12) só recriava webhooks se `Array.isArray(body)`; como a uazapi responde `null` (e não `[]`) quando não há webhook, ele **nunca criou** — e também nunca avisou "sem webhook". O mesmo erro existia no monitor do CRM (corrigido).
+
+Correção: monitor do n8n passou a tratar `null` como lista vazia; ao rodar, criou os 2 webhooks da instância (n8n `messages` + CRM `sender/messages_update`). Minutos depois: execuções do fluxo com sucesso e mensagens gravadas no banco.
+Rollback do n8n: restaurar a versão `8ea40cff-cb6d-4792-b36b-7b298710ff3a` do fluxo do monitor.

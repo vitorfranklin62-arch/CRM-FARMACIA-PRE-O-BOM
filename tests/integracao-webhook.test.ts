@@ -63,3 +63,32 @@ test("monitor: limites contra loop de reparo", () => {
   assert.equal(podeReparar([min(50), min(30), min(10)], agora).pode, false); // 3 na hora
   assert.equal(podeReparar([min(90), min(80), min(70)], agora).pode, true); // fora da janela
 });
+
+import { mock } from "node:test";
+import { repararWebhookMensagens } from "../src/lib/integracao-webhook.ts";
+import { _reiniciarCircuitos } from "../src/lib/uazapi.ts";
+
+test("reparo: corpo `null` da uazapi (instância sem webhook) é lista vazia e cria o webhook", async () => {
+  _reiniciarCircuitos();
+  const chamadas: { url: string; metodo: string; corpo: unknown }[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    chamadas.push({ url: String(url), metodo: init?.method ?? "GET", corpo: init?.body ? JSON.parse(String(init.body)) : null });
+    const json = String(url).endsWith("/webhook") && (init?.method ?? "GET") === "GET" ? "null" : '{"ok":true}';
+    return new Response(json, { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    const r = await repararWebhookMensagens({ baseUrl: "https://x.uazapi.example", token: "t" }, PROD);
+    assert.deepEqual(r, { ok: true, acao: "criado" });
+    const post = chamadas.find((c) => c.metodo === "POST");
+    assert.ok(post, "deveria ter feito POST /webhook");
+    const corpo = post.corpo as { action: string; url: string; events: string[]; excludeMessages: string[] };
+    assert.equal(corpo.action, "add");
+    assert.equal(corpo.url, PROD);
+    assert.deepEqual(corpo.events, ["messages"]);
+    assert.ok(corpo.excludeMessages.includes("wasSentByApi"));
+  } finally {
+    globalThis.fetch = original;
+    mock.restoreAll();
+  }
+});

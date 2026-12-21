@@ -77,7 +77,7 @@ export async function GET() {
     checkInstancia(status.valor.status, servidor),
     checkSessao(estado),
     checkWebhookDestino(
-      webhooks.ok ? analisarWebhookMensagens(webhooks.dados, urlProducaoDoN8n(process.env.N8N_MENSAGEM_WEBHOOK_URL)) : { situacao: "ilegivel", idParaAtualizar: null, detalhe: "" },
+      webhooks.ok ? analisarWebhookMensagens(webhooks.dados ?? [], urlProducaoDoN8n(process.env.N8N_MENSAGEM_WEBHOOK_URL)) : { situacao: "ilegivel", idParaAtualizar: null, detalhe: "" },
       checkWebhooks(webhooks.ok ? interpretarWebhooks(webhooks.dados) : null, webhooks.ok ? null : webhooks.status)
     ),
     checkN8n(n8n.status, n8n.ms, n8n.configurado),
