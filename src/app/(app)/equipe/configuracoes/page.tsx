@@ -41,7 +41,7 @@ export default async function ConfiguracoesEscalaPage() {
           description="Valores iniciais de referência. Valide com a contabilidade ou o responsável trabalhista antes de usar."
         />
         {usuario.role === "dona" ? (
-          <Formulario acao={salvarConfig} aoConcluir={() => {}}>
+          <Formulario acao={salvarConfig} manter>
             <div className="flex flex-wrap gap-3">
               {DIAS_CURTOS.map((d, i) => (
                 <Marcar key={d} nome="dias_funcionamento" valor={i} rotulo={d} marcado={c.dias_funcionamento.includes(i)} />

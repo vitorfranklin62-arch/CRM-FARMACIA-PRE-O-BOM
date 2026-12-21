@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { AvisoMigracao, SeloDia, Titulo, Vazio } from "@/components/equipe/ui";
@@ -7,13 +8,13 @@ import { CartaoSolicitacao } from "@/components/equipe/CartaoSolicitacao";
 import { NovaSolicitacao, type DiaColega } from "@/components/equipe/NovaSolicitacao";
 import { carregarContexto, carregarEscala, carregarMovimentos, db, type Solicitacao } from "@/lib/equipe/dados";
 import { saldos, formatarQuantidade } from "@/lib/equipe/banco";
-import { curta, formatarData, formatarDataLonga, hoje, inicioSemana, intervaloDatas, fimMes, inicioMes, somarDias } from "@/lib/equipe/datas";
+import { curta, formatarData, formatarDataLonga, hoje, inicioSemana, intervaloDatas, fimMes, inicioMes, somarDias, dataValida, diasEntre } from "@/lib/equipe/datas";
 import type { Alocacao } from "@/lib/equipe/tipos";
 import { cancelarSolicitacao, confirmarLeitura, lerNotificacoes, responderTroca } from "../actions";
 
 const horario = (a?: Alocacao) => (a?.tipo === "trabalho" ? `${curta(a.inicio)} às ${curta(a.fim)}` : "");
 
-export default async function MeuEspacoPage() {
+export default async function MeuEspacoPage({ searchParams }: { searchParams: { mes?: string } }) {
   const usuario = await requireUser();
   const ctx = await carregarContexto();
   if (!ctx) return <AvisoMigracao />;
@@ -56,8 +57,11 @@ export default async function MeuEspacoPage() {
   }
 
   const dia = hoje();
-  const de = inicioSemana(inicioMes(dia));
-  const ate = somarDias(fimMes(dia), 31);
+  // Mês escolhido no calendário (limitado a um ano pra cada lado).
+  const pedido = `${searchParams.mes}-01`;
+  const doMes = dataValida(pedido) && Math.abs(diasEntre(dia, pedido)) <= 366 ? pedido : inicioMes(dia);
+  const de = [inicioSemana(dia), doMes].sort()[0];
+  const ate = [somarDias(fimMes(dia), 31), fimMes(doMes)].sort()[1];
   const [escala, movimentos, solicitacoes, publicacoes, colegas] = await Promise.all([
     carregarEscala("escala_alocacoes", de, ate),
     carregarMovimentos(eu.id),
@@ -77,7 +81,8 @@ export default async function MeuEspacoPage() {
   const nomes = new Map([[eu.id, eu.nome], ...escalaColegas.map((d) => [d.colaborador_id, d.nome] as [string, string])]);
   const semNaoLida = ((publicacoes.data ?? []) as { id: string; de: string; ate: string; observacao: string | null; lida: boolean }[]).filter((p) => !p.lida);
   const semana = intervaloDatas(inicioSemana(dia), somarDias(inicioSemana(dia), 6));
-  const mes = intervaloDatas(inicioMes(dia), fimMes(dia));
+  const mes = intervaloDatas(doMes, fimMes(doMes));
+  const linkMes = (d: string) => `/equipe/meu?mes=${d.slice(0, 7)}`;
 
   const respostas: [string, string, string?][] = [
     ["Trabalho hoje?", !deHoje ? "Sem escala publicada" : deHoje.tipo === "trabalho" ? "Sim" : "Não", deHoje && deHoje.tipo !== "trabalho" ? undefined : horario(deHoje)],
@@ -124,7 +129,16 @@ export default async function MeuEspacoPage() {
           </ul>
         </Card>
         <Card>
-          <CardHeader title="Meu mês" description={proximasFolgas.length ? `Próximas folgas: ${proximasFolgas.map((f) => formatarData(f.data)).join(", ")}` : undefined} />
+          <CardHeader
+            title={`Meu mês · ${doMes.slice(5, 7)}/${doMes.slice(0, 4)}`}
+            description={proximasFolgas.length ? `Próximas folgas: ${proximasFolgas.map((f) => formatarData(f.data)).join(", ")}` : undefined}
+            action={
+              <>
+                <Link href={linkMes(somarDias(doMes, -1))} scroll={false} className="rounded-lg px-2 py-1 text-sm text-brand-600 dark:text-brand-300">‹ Anterior</Link>
+                <Link href={linkMes(somarDias(fimMes(doMes), 1))} scroll={false} className="rounded-lg px-2 py-1 text-sm text-brand-600 dark:text-brand-300">Próximo ›</Link>
+              </>
+            }
+          />
           <div className="grid grid-cols-7 gap-1 text-center text-[10px]">
             {["S", "T", "Q", "Q", "S", "S", "D"].map((d, i) => <span key={i} className="text-gray-400">{d}</span>)}
             {Array.from({ length: (new Date(mes[0] + "T00:00:00Z").getUTCDay() + 6) % 7 }, (_, i) => <span key={`v${i}`} />)}

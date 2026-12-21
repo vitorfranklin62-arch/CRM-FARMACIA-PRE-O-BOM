@@ -27,7 +27,7 @@ function traduzir(error: ErroBanco): Resultado {
 }
 
 const data = z.string().refine(dataValida, "Data inválida.");
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const horario = z.string().regex(/^\d{2}:\d{2}/, "Horário inválido.");
 const opcional = <T extends z.ZodType>(s: T) => z.preprocess((v) => (v === "" || v === undefined ? null : v), s.nullable());
 const marcado = z.preprocess((v) => v === "on" || v === true, z.boolean());

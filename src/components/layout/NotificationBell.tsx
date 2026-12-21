@@ -102,12 +102,19 @@ export function NotificationBell() {
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "conversas" }, (payload) => {
         if (statusVirouAguardandoHumano(payload.new, null)) notificar("atendimento");
       })
+      .subscribe();
+
+    // Canal separado: uma falha aqui (ex.: módulo de escalas ainda não migrado)
+    // não pode calar o aviso de pedidos.
+    const canalEquipe = supabase
+      .channel("notificacoes-equipe")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "equipe_notificacoes" }, () => {
         notificar("atendimento");
       })
       .subscribe();
 
     return () => {
+      supabase.removeChannel(canalEquipe);
       supabase.removeChannel(channel);
     };
   }, []);

@@ -71,7 +71,7 @@ function Campos({ c, turnos, usuarios }: { c?: Colaborador; turnos: Turno[]; usu
         </Select>
       </Campo>
       <fieldset className="col-span-2">
-        <legend className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Dias em que NÃO pode trabalhar</legend>
+        <legend className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Dias em que NÃO pode trabalhar (use para folga fixa)</legend>
         <div className="flex flex-wrap gap-3">
           {DIAS_CURTOS.map((d, i) => (
             <Marcar key={d} nome="dias_indisponiveis" valor={i} rotulo={d} marcado={c?.dias_indisponiveis.includes(i)} />

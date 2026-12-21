@@ -50,11 +50,14 @@ export function Formulario({
   children,
   botao = "Salvar",
   aoConcluir,
+  manter = false,
 }: {
   acao: (f: FormData) => Promise<Resultado>;
   children: React.ReactNode;
   botao?: string;
   aoConcluir?: () => void;
+  /** Mantém os valores na tela depois de salvar (formulários de edição). */
+  manter?: boolean;
 }) {
   const { executar, ocupado, resultado } = useAcao();
   return (
@@ -65,7 +68,10 @@ export function Formulario({
         const form = e.currentTarget;
         executar(
           () => acao(new FormData(form)),
-          () => (aoConcluir ? aoConcluir() : form.reset()),
+          () => {
+            if (aoConcluir) aoConcluir();
+            else if (!manter) form.reset();
+          },
         );
       }}
     >

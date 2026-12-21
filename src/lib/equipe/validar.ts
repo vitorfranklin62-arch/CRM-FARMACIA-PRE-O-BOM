@@ -1,4 +1,4 @@
-import { diaSemana, diasEntre, formatarData, inicioSemana, intervaloDatas, minutos, somarDias, duracao } from "./datas.ts";
+import { diaSemana, formatarData, inicioSemana, intervaloDatas, minutos, somarDias, duracao } from "./datas.ts";
 import type { Alocacao, Colaborador, Contexto, Problema } from "./tipos.ts";
 
 export const chave = (colaboradorId: string, data: string) => `${colaboradorId}|${data}`;
@@ -160,5 +160,3 @@ export function sugerirCobertura(ctx: Contexto, alocacoes: Alocacao[], data: str
     })
     .sort((x, y) => x.minutosNaSemana - y.minutosNaSemana);
 }
-
-export const diasNoPeriodo = (de: string, ate: string) => diasEntre(de, ate) + 1;

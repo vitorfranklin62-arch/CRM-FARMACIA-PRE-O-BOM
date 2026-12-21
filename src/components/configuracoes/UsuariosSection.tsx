@@ -7,7 +7,7 @@ import { Table, type Column } from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { NovoUsuarioForm } from "./NovoUsuarioForm";
-import { alternarAtivoUsuarioAction, removerUsuarioAction } from "@/app/(app)/configuracoes/actions";
+import { alternarAtivoUsuarioAction, alternarGerenteAction, removerUsuarioAction } from "@/app/(app)/configuracoes/actions";
 import type { Usuario } from "@/types/database";
 
 export function UsuariosSection({ usuarios, currentUserId }: { usuarios: Usuario[]; currentUserId: string }) {
@@ -19,6 +19,17 @@ export function UsuariosSection({ usuarios, currentUserId }: { usuarios: Usuario
     setPendingId(usuario.id);
     startTransition(async () => {
       await alternarAtivoUsuarioAction(usuario.id, !usuario.ativo);
+      setPendingId(null);
+    });
+  }
+
+  function alternarGerente(usuario: Usuario) {
+    const virar = usuario.role === "gerente" ? "funcionaria" : "gerente";
+    if (!confirm(`${virar === "gerente" ? "Tornar" : "Deixar de ser"} gerente: ${usuario.nome}?`)) return;
+    setPendingId(usuario.id);
+    startTransition(async () => {
+      const r = await alternarGerenteAction(usuario.id, virar);
+      if (r.error) alert(r.error);
       setPendingId(null);
     });
   }
@@ -45,7 +56,19 @@ export function UsuariosSection({ usuarios, currentUserId }: { usuarios: Usuario
     },
     {
       header: "Função",
-      accessor: (u) => <Badge variant={u.role === "dona" ? "purple" : "blue"}>{u.role === "dona" ? "Dona" : u.role === "gerente" ? "Gerente" : "Funcionária"}</Badge>,
+      accessor: (u) =>
+        u.role === "dona" ? (
+          <Badge variant="purple">Dona</Badge>
+        ) : (
+          <button
+            onClick={() => alternarGerente(u)}
+            disabled={isPending && pendingId === u.id}
+            title={u.role === "gerente" ? "Voltar para funcionária" : "Tornar gerente"}
+            className="disabled:opacity-50"
+          >
+            <Badge variant="blue">{u.role === "gerente" ? "Gerente" : "Funcionária"}</Badge>
+          </button>
+        ),
     },
     {
       header: "Status",
