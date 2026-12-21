@@ -6,6 +6,8 @@ import type { AuditAcao } from "@/types/database";
 import type { AuditLogComUsuario } from "@/types/relations";
 
 const ACAO_LABEL: Record<AuditAcao, string> = {
+  equipe_escala_publicada: "Publicou uma escala",
+  equipe_cadastro_alterado: "Alterou um cadastro da equipe",
   pedido_status_atualizado: "Atualizou status de pedido",
   encomenda_criada: "Registrou encomenda",
   encomenda_status_atualizado: "Atualizou status de encomenda",

@@ -102,6 +102,9 @@ export function NotificationBell() {
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "conversas" }, (payload) => {
         if (statusVirouAguardandoHumano(payload.new, null)) notificar("atendimento");
       })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "equipe_notificacoes" }, () => {
+        notificar("atendimento");
+      })
       .subscribe();
 
     return () => {
@@ -124,7 +127,7 @@ export function NotificationBell() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        title="Notificações (pedido novo / cliente precisando de você)"
+        title="Notificações (pedido novo, cliente precisando de você, escala)"
         className={cn(
           "rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-200",
           pulse && "text-accent-500 dark:text-accent-400"

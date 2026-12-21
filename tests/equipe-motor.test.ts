@@ -41,7 +41,7 @@ test("folgas da semana se distribuem entre os dias", () => {
   const { alocacoes } = gerarEscala(cenario(), DE, ATE);
   const porDia = new Map<number, number>();
   for (const a of alocacoes.filter((x) => x.colaborador_id === "a" && x.tipo === "folga")) porDia.set(diaSemana(a.data), (porDia.get(diaSemana(a.data)) ?? 0) + 1);
-  assert.ok(Math.max(...porDia.values()) <= 2);
+  assert.ok(Math.max(...Array.from(porDia.values())) <= 2);
 });
 
 test("escala inviável é apontada, com contratações e sem inventar turno", () => {

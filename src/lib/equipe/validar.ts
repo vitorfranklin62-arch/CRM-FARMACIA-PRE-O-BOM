@@ -104,7 +104,7 @@ export function validar(ctx: Contexto, alocacoes: Alocacao[], de: string, ate: s
 
     // 12x36 alterna semanas mais longas e mais curtas: a carga semanal não se aplica.
     if (c.modelo === "12x36") continue;
-    for (const semana of new Set(dias.map(inicioSemana))) {
+    for (const semana of Array.from(new Set(dias.map(inicioSemana)))) {
       const total = intervaloDatas(semana, somarDias(semana, 6)).reduce((s, d) => {
         const a = mapa.get(chave(c.id, d));
         return s + (a ? minutosPrevistos(a) : 0);

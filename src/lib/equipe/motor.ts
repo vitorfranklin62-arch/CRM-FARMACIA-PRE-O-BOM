@@ -116,7 +116,7 @@ export function gerarEscala(ctx: Contexto, de: string, ate: string, existentes: 
             Math.min(seguidos, 7)
           );
         };
-        const escolhido = [...meus].sort((a, b) => nota(b) - nota(a) || a.localeCompare(b))[0];
+        const escolhido = Array.from(meus).sort((a, b) => nota(b) - nota(a) || a.localeCompare(b))[0];
         if (!escolhido) continue;
         meus.delete(escolhido);
         const k = `${c.id}|${diaSemana(escolhido)}`;
@@ -138,7 +138,7 @@ export function gerarEscala(ctx: Contexto, de: string, ate: string, existentes: 
     }
   }
 
-  const todas = [...mapa.values()];
+  const todas = Array.from(mapa.values());
   return {
     alocacoes: todas.filter((a) => a.data >= de && a.data <= ate),
     problemas: validar(ctx, todas, de, ate),
@@ -165,7 +165,7 @@ export function analisar(ctx: Contexto, de: string, ate: string, existentes: Alo
   while (faltas(atual.problemas).length && virtuais.length < 20) {
     const piores = new Map<string, number>();
     for (const p of faltas(atual.problemas)) piores.set(p.turno_id!, (piores.get(p.turno_id!) ?? 0) + 1);
-    const turnoId = [...piores].sort((a, b) => b[1] - a[1])[0][0];
+    const turnoId = Array.from(piores).sort((a, b) => b[1] - a[1])[0][0];
     const precisaFarmaceutico = atual.problemas.some((p) => p.tipo === "farmaceutico" && p.turno_id === turnoId);
     virtuais.push({
       id: `virtual-${virtuais.length}`, usuario_id: null, nome: `zz Contratação ${virtuais.length + 1}`, funcao: "Atendente",
@@ -177,7 +177,7 @@ export function analisar(ctx: Contexto, de: string, ate: string, existentes: Alo
     atual = gerarEscala({ ...ctx, colaboradores: [...ctx.colaboradores, ...virtuais] }, de, ate, existentes);
   }
 
-  const contratacoes = [...porTurno].map(([turno_id, quantidade]) => ({ turno_id, quantidade, nome: ctx.turnos.find((t) => t.id === turno_id)?.nome ?? "" }));
+  const contratacoes = Array.from(porTurno).map(([turno_id, quantidade]) => ({ turno_id, quantidade, nome: ctx.turnos.find((t) => t.id === turno_id)?.nome ?? "" }));
   const viavel = faltas(inicial.problemas).length === 0;
   const alternativas: string[] = [];
   if (!viavel) {

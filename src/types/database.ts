@@ -1,6 +1,6 @@
 import type { MotivoIa } from "@/lib/ia/estado";
 
-export type UsuarioRole = "dona" | "funcionaria";
+export type UsuarioRole = "dona" | "gerente" | "funcionaria";
 export type OrigemChat = "whatsapp" | "instagram";
 export type PedidoStatus = "novo" | "separando" | "pronto" | "entregue";
 export type EncomendaStatus = "pendente" | "chegou" | "entregue" | "cancelada";
@@ -307,6 +307,8 @@ export type AuditAcao =
   | "vitrine_item_criado"
   | "vitrine_item_atualizado"
   | "vitrine_item_excluido"
+  | "equipe_escala_publicada"
+  | "equipe_cadastro_alterado"
   | "tarefa_criada"
   | "tarefa_atualizada"
   | "ia_recuperacao_executada"

@@ -28,3 +28,10 @@ export async function requireDona(): Promise<Usuario> {
   if (usuario.role !== "dona") redirect("/pedidos");
   return usuario;
 }
+
+/** Dona ou gerente (Gestão de Equipe). Os demais vão pro próprio portal. */
+export async function requireGestor(): Promise<Usuario> {
+  const usuario = await requireUser();
+  if (usuario.role !== "dona" && usuario.role !== "gerente") redirect("/equipe/meu");
+  return usuario;
+}

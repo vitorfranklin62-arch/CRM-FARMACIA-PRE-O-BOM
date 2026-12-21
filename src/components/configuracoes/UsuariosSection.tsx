@@ -45,7 +45,7 @@ export function UsuariosSection({ usuarios, currentUserId }: { usuarios: Usuario
     },
     {
       header: "Função",
-      accessor: (u) => <Badge variant={u.role === "dona" ? "purple" : "blue"}>{u.role === "dona" ? "Dona" : "Funcionária"}</Badge>,
+      accessor: (u) => <Badge variant={u.role === "dona" ? "purple" : "blue"}>{u.role === "dona" ? "Dona" : u.role === "gerente" ? "Gerente" : "Funcionária"}</Badge>,
     },
     {
       header: "Status",

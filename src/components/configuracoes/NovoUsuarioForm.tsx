@@ -45,6 +45,7 @@ export function NovoUsuarioForm({ open, onClose }: { open: boolean; onClose: () 
           <Label htmlFor="role">Função</Label>
           <Select id="role" name="role" defaultValue="funcionaria">
             <option value="funcionaria">Funcionária</option>
+            <option value="gerente">Gerente</option>
             <option value="dona">Dona</option>
           </Select>
         </div>
