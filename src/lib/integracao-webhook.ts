@@ -119,7 +119,8 @@ export type ResultadoReparo =
 export async function repararWebhookMensagens(config: ConfigUazapi, urlEsperada: string): Promise<ResultadoReparo> {
   const atual = await chamarUazapi(config, "/webhook");
   if (!atual.ok) return { ok: false, erro: atual.erro || `A uazapi não listou os webhooks (HTTP ${atual.status}).` };
-  const analise = analisarWebhookMensagens(atual.dados, urlEsperada);
+  // A uazapi devolve corpo `null` (não lista vazia) quando a instância não tem webhook algum.
+  const analise = analisarWebhookMensagens(atual.dados ?? [], urlEsperada);
   if (analise.situacao === "ok") return { ok: true, acao: "nada" };
 
   const corpo = {
