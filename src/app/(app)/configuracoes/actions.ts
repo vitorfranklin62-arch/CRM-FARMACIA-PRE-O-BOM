@@ -93,6 +93,18 @@ export async function alternarAtivoUsuarioAction(usuarioId: string, ativo: boole
   revalidatePath("/configuracoes");
 }
 
+/** Promove a gerente (ou volta a funcionária). Nunca mexe em quem é dona. */
+export async function alternarGerenteAction(usuarioId: string, role: "gerente" | "funcionaria"): Promise<{ error: string | null }> {
+  const dona = await requireDona();
+  if (role !== "gerente" && role !== "funcionaria") return { error: "Perfil inválido." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("usuarios").update({ role }).eq("id", usuarioId).neq("role", "dona");
+  if (error) return { error: "Não foi possível mudar o perfil. A Gestão de Equipe já está ativa no banco?" };
+  await logAudit(supabase, "usuario_status_alterado", "usuarios", usuarioId, { role }, dona.id);
+  revalidatePath("/configuracoes");
+  return { error: null };
+}
+
 export async function removerUsuarioAction(usuarioId: string) {
   const dona = await requireDona();
   if (usuarioId === dona.id) return;

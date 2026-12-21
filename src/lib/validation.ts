@@ -178,7 +178,7 @@ export const encomendaStatusSchema = z.object({
 export const usuarioCreateSchema = z.object({
   email: z.string().trim().email().max(255),
   nome: z.string().trim().min(1).max(200),
-  role: z.enum(["dona", "funcionaria"]),
+  role: z.enum(["dona", "gerente", "funcionaria"]),
   password: z.string().min(8).max(200),
 });
 

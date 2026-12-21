@@ -80,3 +80,20 @@ body {
     @apply bg-gradient-to-r from-brand-500 via-violet-500 to-accent-500;
   }
 }
+
+/* Impressão / PDF: só o conteúdo, sem menus. */
+@media print {
+  body:has(.nao-imprimir) aside,
+  body:has(.nao-imprimir) header,
+  body:has(.nao-imprimir) nav,
+  body:has(.nao-imprimir) .nao-imprimir {
+    display: none !important;
+  }
+  body:has(.nao-imprimir) .rolagem-fina {
+    overflow: visible !important;
+  }
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
+}

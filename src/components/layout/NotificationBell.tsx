@@ -104,7 +104,17 @@ export function NotificationBell() {
       })
       .subscribe();
 
+    // Canal separado: uma falha aqui (ex.: módulo de escalas ainda não migrado)
+    // não pode calar o aviso de pedidos.
+    const canalEquipe = supabase
+      .channel("notificacoes-equipe")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "equipe_notificacoes" }, () => {
+        notificar("atendimento");
+      })
+      .subscribe();
+
     return () => {
+      supabase.removeChannel(canalEquipe);
       supabase.removeChannel(channel);
     };
   }, []);
@@ -124,7 +134,7 @@ export function NotificationBell() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        title="Notificações (pedido novo / cliente precisando de você)"
+        title="Notificações (pedido novo, cliente precisando de você, escala)"
         className={cn(
           "rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-200",
           pulse && "text-accent-500 dark:text-accent-400"
