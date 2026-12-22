@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { createClient } from "@/lib/supabase/client";
+import { selecionarTodos } from "@/lib/supabase/fetch-all";
 import { formatDateTime } from "@/lib/utils";
 import { PreviaWhatsapp } from "./PreviaWhatsapp";
 import type { Campanha, CampanhaEnvioStatus, CampanhaLoteStatus } from "@/types/database";
@@ -83,11 +84,14 @@ export function CampanhaDetalhes({
     setErro(null);
     const supabase = createClient();
     Promise.all([
-      supabase
-        .from("campanha_envios")
-        .select("status, erro, entregue_em, lido_em, lote_id")
-        .eq("campanha_id", campanha.id)
-        .limit(20000),
+      selecionarTodos((de, ate) =>
+        supabase
+          .from("campanha_envios")
+          .select("status, erro, entregue_em, lido_em, lote_id")
+          .eq("campanha_id", campanha.id)
+          .order("id")
+          .range(de, ate)
+      ),
       supabase.from("campanha_lotes").select("id, folder_id, status").eq("campanha_id", campanha.id),
     ]).then(([envios, lotes]) => {
       if (cancelado) return;

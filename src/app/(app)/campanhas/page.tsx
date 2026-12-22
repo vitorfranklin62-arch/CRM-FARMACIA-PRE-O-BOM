@@ -2,6 +2,7 @@ import { requireDona } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { CampanhasList, type ResumoEnvio } from "@/components/campanhas/CampanhasList";
 import { AcompanhamentoEntrega } from "@/components/campanhas/AcompanhamentoEntrega";
+import { selecionarTodos } from "@/lib/supabase/fetch-all";
 import { linksParaTela } from "@/lib/campanhas/midia";
 import type { Campanha, CampanhaLote } from "@/types/database";
 
@@ -15,10 +16,9 @@ export default async function CampanhasPage() {
 
   // Relatório de envio por campanha, a partir do log que o disparo grava
   // (resultado de cada mensagem + recibos de entrega/leitura da uazapi).
-  const { data: envios } = await supabase
-    .from("campanha_envios")
-    .select("campanha_id, status, entregue_em, lido_em")
-    .limit(50000);
+  const { data: envios } = await selecionarTodos((de, ate) =>
+    supabase.from("campanha_envios").select("campanha_id, status, entregue_em, lido_em").order("id").range(de, ate)
+  );
   const resumo: Record<string, ResumoEnvio> = {};
   for (const e of envios ?? []) {
     const r = (resumo[e.campanha_id] ??= {

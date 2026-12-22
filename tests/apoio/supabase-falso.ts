@@ -79,6 +79,7 @@ class Consulta implements PromiseLike<Resposta> {
   private conflito: string[] = [];
   private ordem: { coluna: string; asc: boolean; nullsFirst: boolean } | null = null;
   private limite: number | null = null;
+  private inicio = 0;
   private devolver = false;
   private contar = false;
   private umSo: "single" | "maybe" | null = null;
@@ -153,6 +154,11 @@ class Consulta implements PromiseLike<Resposta> {
     this.limite = n;
     return this;
   }
+  range(de: number, ate: number) {
+    this.inicio = de;
+    this.limite = ate - de + 1;
+    return this;
+  }
   single() {
     this.umSo = "single";
     return this;
@@ -198,7 +204,7 @@ class Consulta implements PromiseLike<Resposta> {
           return (x < y ? -1 : x > y ? 1 : 0) * (asc ? 1 : -1);
         });
       }
-      if (this.limite !== null) resultado = resultado.slice(0, this.limite);
+      if (this.limite !== null) resultado = resultado.slice(this.inicio, this.inicio + this.limite);
     }
 
     const copia = resultado.map((l) => ({ ...l }));
@@ -220,9 +226,14 @@ class Consulta implements PromiseLike<Resposta> {
 const clienteFalso = {
   auth: { getUser: async () => ({ data: { user: null } }) },
   from: (tabela: string) => new Consulta(tabela),
-  rpc: async (nome: string) => {
+  rpc: (nome: string) => {
     if (nome !== "filtrar_clientes_campanha") throw new Error(`rpc ${nome} não simulada`);
-    return { data: banco.clientes.map((c) => ({ ...c })), error: null };
+    // A ordem é a da lista do teste; `order` só existe pra imitar a assinatura.
+    const consulta = {
+      order: () => consulta,
+      range: async (de: number, ate: number) => ({ data: banco.clientes.slice(de, ate + 1).map((c) => ({ ...c })), error: null }),
+    };
+    return consulta;
   },
   storage: {
     from: (_bucket: string) => ({

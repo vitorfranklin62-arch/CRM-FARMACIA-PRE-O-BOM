@@ -14,6 +14,7 @@ import {
   telefoneDaCampanha,
   variantesDoTelefone,
 } from "@/lib/campanhas/regras";
+import { selecionarTodos } from "@/lib/supabase/fetch-all";
 import type { Campanha, CampanhaEnvio, CampanhaLote, CampanhaLoteStatus, FiltroCampanha } from "@/types/database";
 
 /**
@@ -45,6 +46,8 @@ const LOTE_ABERTO: CampanhaLoteStatus[] = ["criando", "agendado", "enviando", "p
 const LOTE_ATIVO: CampanhaLoteStatus[] = ["criando", "agendado", "enviando"];
 /** Lote que ficou em "criando" (a uazapi não respondeu) e não apareceu na lista dela depois disso. */
 const CRIANDO_ABANDONADO_MS = 5 * 60_000;
+/** Folga depois do fim previsto do lote antes de desistir de uma mensagem sem resultado. */
+const FOLGA_FIM_DO_LOTE_MS = 10 * 60_000;
 
 export type ResultadoRodada = { ok: boolean; acoes: string[] };
 
@@ -277,6 +280,11 @@ async function sincronizarLotes(supabase: Supabase, config: ConfigUazapi, acoes:
       status = "concluido";
     }
 
+    // A uazapi marca a pasta como "done" (e avisa o CRM) antes de atualizar a
+    // última mensagem. Fechar o lote nessa hora registrava como falha quem só
+    // estava na vez: espera o resultado aparecer, até o fim previsto do lote.
+    if (status === "concluido" && !passouDoPrazo(lote) && (await temReservaSemResultado(supabase, lote.id))) continue;
+
     if (status === "concluido" || status === "cancelado") {
       await atualizarLote(supabase, lote.id, { status, concluido_em: new Date().toISOString() });
       if (status === "concluido") {
@@ -284,7 +292,7 @@ async function sincronizarLotes(supabase: Supabase, config: ConfigUazapi, acoes:
         // (não repete sozinho — mesma regra de quem falhou no envio).
         await supabase
           .from("campanha_envios")
-          .update({ status: "falhou", erro: "A uazapi encerrou o lote sem enviar esta mensagem." })
+          .update({ status: "falhou", erro: "A uazapi encerrou o lote sem confirmar o envio desta mensagem." })
           .eq("lote_id", lote.id)
           .eq("status", "agendado");
       } else {
@@ -348,6 +356,20 @@ async function sincronizarLotes(supabase: Supabase, config: ConfigUazapi, acoes:
 
     if (status !== lote.status) await atualizarLote(supabase, lote.id, { status });
   }
+}
+
+/** Já passou o pior caso de duração do lote (maior pausa em todas as mensagens) mais a folga? */
+function passouDoPrazo(lote: CampanhaLote): boolean {
+  const inicio = Math.max(
+    new Date(lote.agendado_para ?? lote.criado_em).getTime(),
+    lote.retomado_em ? new Date(lote.retomado_em).getTime() : 0
+  );
+  return Date.now() > inicio + lote.total * CFG.pausaMaxSeg * 1000 + FOLGA_FIM_DO_LOTE_MS;
+}
+
+async function temReservaSemResultado(supabase: Supabase, loteId: string): Promise<boolean> {
+  const { data } = await supabase.from("campanha_envios").select("id").eq("lote_id", loteId).eq("status", "agendado").limit(1);
+  return !!data && data.length > 0;
 }
 
 /** Grava em campanha_envios o que a uazapi já fez com cada mensagem do lote. */
@@ -571,23 +593,27 @@ async function criarLote(
     }
   }
 
-  const { data: clientes, error: erroClientes } = await supabase.rpc("filtrar_clientes_campanha", {
-    filtro: campanha.clientes_alvo === "por_filtro" ? ((campanha.filtro_json as FiltroCampanha | null) ?? null) : null,
-  });
+  const filtro = campanha.clientes_alvo === "por_filtro" ? ((campanha.filtro_json as FiltroCampanha | null) ?? null) : null;
+  const { data: clientes, error: erroClientes } = await selecionarTodos((de, ate) =>
+    supabase.rpc("filtrar_clientes_campanha", { filtro }).order("nome").order("id").range(de, ate)
+  );
   if (erroClientes || !clientes) {
     acoes.push(`Campanha "${campanha.titulo}": não consegui buscar os clientes (${erroClientes?.message}).`);
     return "esperar";
   }
 
-  const { data: registrados } = await supabase
-    .from("campanha_envios")
-    .select("telefone, status")
-    .eq("campanha_id", campanha.id)
-    .limit(10000);
+  // Sem a lista completa de quem já foi tratado, alguém receberia de novo.
+  const { data: registrados, error: erroRegistrados } = await selecionarTodos((de, ate) =>
+    supabase.from("campanha_envios").select("telefone, status").eq("campanha_id", campanha.id).order("id").range(de, ate)
+  );
+  if (erroRegistrados || !registrados) {
+    acoes.push(`Campanha "${campanha.titulo}": não consegui ler quem já recebeu (${erroRegistrados?.message}).`);
+    return "esperar";
+  }
   // "cancelado" = estava num lote que não saiu: pode entrar de novo. Compara
   // pela chave DDD + 8 últimos dígitos (com ou sem o 9º dígito é a mesma pessoa).
   const jaTratados = new Set(
-    (registrados ?? []).filter((r) => r.status !== "cancelado").map((r) => chaveDoTelefone(r.telefone))
+    registrados.filter((r) => r.status !== "cancelado").map((r) => chaveDoTelefone(r.telefone))
   );
 
   // Até 3 tentativas: se a conferência do /chat/check tirar todo mundo da

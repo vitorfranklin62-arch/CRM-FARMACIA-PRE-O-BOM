@@ -8,6 +8,7 @@ import { Label, Input, Textarea, Select } from "@/components/ui/Field";
 import { Button } from "@/components/ui/Button";
 import { createClient } from "@/lib/supabase/client";
 import { logAudit } from "@/lib/audit";
+import { selecionarTodos } from "@/lib/supabase/fetch-all";
 import { campanhaCreateSchema } from "@/lib/validation";
 import { variaveisDesconhecidas } from "@/lib/campanhas/regras";
 import { cn } from "@/lib/utils";
@@ -78,13 +79,9 @@ export function CampanhaForm({ open, onClose, userId }: { open: boolean; onClose
   useEffect(() => {
     if (!open || clientesAlvo !== "por_filtro" || clientes.length > 0) return;
     const supabase = createClient();
-    supabase
-      .from("clientes")
-      .select("id, nome, telefone")
-      .eq("aceita_campanhas", true)
-      .order("nome")
-      .limit(5000)
-      .then(({ data }) => setClientes((data as ClienteOpcao[] | null) ?? []));
+    selecionarTodos((de, ate) =>
+      supabase.from("clientes").select("id, nome, telefone").eq("aceita_campanhas", true).order("nome").order("id").range(de, ate)
+    ).then(({ data }) => setClientes((data as ClienteOpcao[] | null) ?? []));
     supabase
       .from("tags")
       .select("id, nome")
@@ -100,9 +97,13 @@ export function CampanhaForm({ open, onClose, userId }: { open: boolean; onClose
     setPrevia(null);
     const timer = setTimeout(async () => {
       const supabase = createClient();
-      const { data, error: rpcError } = await supabase.rpc("filtrar_clientes_campanha", {
-        filtro: clientesAlvo === "por_filtro" ? filtro : null,
-      });
+      const { data, error: rpcError } = await selecionarTodos((de, ate) =>
+        supabase
+          .rpc("filtrar_clientes_campanha", { filtro: clientesAlvo === "por_filtro" ? filtro : null })
+          .order("nome")
+          .order("id")
+          .range(de, ate)
+      );
       if (!cancelado) setPrevia(rpcError ? null : (data?.length ?? 0));
     }, 300);
     return () => {
