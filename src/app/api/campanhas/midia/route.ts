@@ -38,7 +38,8 @@ export async function POST(request: Request) {
 
   const campanhaId = z.string().uuid().safeParse(form.get("campanha_id"));
   const arquivo = form.get("arquivo");
-  if (!campanhaId.success || !(arquivo instanceof File)) {
+  // Sem `instanceof File`: o servidor publicado roda Node 18, onde `File` não é global.
+  if (!campanhaId.success || !arquivo || typeof arquivo === "string") {
     return NextResponse.json({ error: "Envio inválido." }, { status: 400 });
   }
 

@@ -165,3 +165,17 @@ test("teste: número inválido, imagem inexistente, limite de testes e envio rep
   assert.equal((await enviarTeste({ numero: "71999990001", mensagem: "Oi", midia_path: null })).status, 200, "libera depois de 10 min");
   mock.timers.reset();
 });
+
+test("upload: funciona no Node 18, onde `File` não é global", async () => {
+  const form = new FormData();
+  form.append("campanha_id", CAMP);
+  form.append("arquivo", new File([JPEG], "promo.jpg", { type: "image/jpeg" }));
+  const pedido = new Request("http://crm/api/campanhas/midia", { method: "POST", body: form });
+  const original = globalThis.File;
+  Reflect.deleteProperty(globalThis, "File");
+  try {
+    assert.equal((await midia.POST(pedido)).status, 201);
+  } finally {
+    globalThis.File = original;
+  }
+});
