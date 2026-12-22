@@ -84,8 +84,11 @@ export function CampanhasList({
     router.refresh();
   }
 
-  async function handlePausar(c: Campanha) {
-    if (!confirm(`Pausar "${c.titulo}"? As mensagens que ainda estão na fila param; "Retomar" continua de onde parou.`)) return;
+  async function handlePausar(c: Campanha, soAgendada = false) {
+    const pergunta = soAgendada
+      ? `Cancelar o agendamento de "${c.titulo}"? Ela fica pausada e não sai até você clicar em Retomar.`
+      : `Pausar "${c.titulo}"? As mensagens que ainda estão na fila param; "Retomar" continua de onde parou.`;
+    if (!confirm(pergunta)) return;
     setDisparando(c.id);
     const res = await fetch(`/api/campanhas/${c.id}/pausar`, { method: "POST" });
     const json = await res.json().catch(() => ({}));
@@ -188,9 +191,19 @@ export function CampanhasList({
             </div>
           );
         }
+        const paraDepois = c.status === "agendada" && !!c.agendada_para && new Date(c.agendada_para) > new Date();
         return (
           <div className="flex justify-end gap-1">
           {verDetalhes}
+          {paraDepois && (
+            <button
+              onClick={() => handlePausar(c, true)}
+              disabled={disparando === c.id}
+              className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+            >
+              <Pause size={13} /> Cancelar agendamento
+            </button>
+          )}
           <button
             onClick={() => handleDisparar(c)}
             disabled={disparando === c.id}

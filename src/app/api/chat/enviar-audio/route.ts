@@ -35,7 +35,8 @@ export async function POST(request: Request) {
   const conversaIdParsed = z.string().uuid().safeParse(form.get("conversa_id"));
   const envioIdParsed = z.string().uuid().safeParse(form.get("envio_id"));
   const arquivo = form.get("audio");
-  if (!conversaIdParsed.success || !envioIdParsed.success || !(arquivo instanceof File)) {
+  // Sem `instanceof File`: o servidor publicado roda Node 18, onde `File` não é global.
+  if (!conversaIdParsed.success || !envioIdParsed.success || !arquivo || typeof arquivo === "string") {
     return NextResponse.json({ error: "Payload inválido." }, { status: 400 });
   }
   const conversa_id = conversaIdParsed.data;

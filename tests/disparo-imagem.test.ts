@@ -296,3 +296,35 @@ test("sem WhatsApp (conferido na uazapi): registrado e fora do lote", async () =
   assert.equal(lotesCriados()[0].length, 3);
   assert.equal(envios("sem_whatsapp").length, 1);
 });
+
+test("pasta 'done' antes da última mensagem: espera o resultado em vez de marcar falha", async () => {
+  novaCampanha();
+  await processarCampanhas();
+  const msg = (n: string, status: string) => ({ chatid: `${n}@s.whatsapp.net`, status, messageTimestamp: TERCA_14H });
+  const listar = (ultima: string) => () => ({
+    status: 200,
+    json: { messages: [msg("5571999990001", "Sent"), msg("5571999990002", "Sent"), msg("5571999990003", ultima)], pagination: { hasMore: false } },
+  });
+  respostas["/sender/listfolders"] = () => ({ status: 200, json: [{ id: "pasta-1", info: "", status: "done" }] });
+  respostas["/sender/listmessages"] = listar("Scheduled");
+
+  mock.timers.setTime(TERCA_14H + 3 * 60_000);
+  await processarCampanhas();
+  assert.equal(envios("falhou").length, 0);
+  assert.notEqual(banco.tabelas.campanha_lotes[0].status, "concluido");
+
+  respostas["/sender/listmessages"] = listar("Sent");
+  await processarCampanhas();
+  assert.equal(envios("enviado").length, 3);
+  assert.equal(banco.tabelas.campanha_lotes[0].status, "concluido");
+});
+
+test("pasta 'done' e a mensagem nunca ganha resultado: depois do prazo vira falha e o lote fecha", async () => {
+  novaCampanha();
+  await processarCampanhas();
+  respostas["/sender/listfolders"] = () => ({ status: 200, json: [{ id: "pasta-1", info: "", status: "done" }] });
+  mock.timers.setTime(TERCA_14H + 60 * 60_000);
+  await processarCampanhas();
+  assert.equal(envios("falhou").length, 3);
+  assert.equal(banco.tabelas.campanha_lotes[0].status, "concluido");
+});
